@@ -1,23 +1,34 @@
-# Python-generated files
+#api keys 
+.env
+
+#pycache
 __pycache__/
-*.py[oc]
+*.py[cod]
+*$py.class
+
+#environmental variables 
+.venv/
+venv/
+
 build/
 dist/
 wheels/
-*.egg-info
+*.egg-info/
+.eggs/
 
-# Virtual environments
-.venv
+.pytest_cache/
+.coverage
+htmlcov/
 
-#api keys
-.env
+.mypy_cache/
+.ruff_cache/
 
-__pycache__/
-*.pyc
-.venv/
-.env
 .vscode/
 .idea/
-dist/
-build/
+
 *.log
+
+.DS_Store
+Thumbs.db
+
+.python-version
