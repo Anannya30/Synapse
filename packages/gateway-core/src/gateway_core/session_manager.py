@@ -1,7 +1,7 @@
 import asyncio
 from mcp.client.session import ClientSession
 from mcp.client.stdio import stdio_client
-
+from mcp.client.stdio import StdioServerParameters
 from .models import MCPServerConfig
 
 #maintains one stable MP connection (session) so there is no need of reconnecting every time 
@@ -22,8 +22,13 @@ class MCPSessionManager:
 
             if not self.config.command:
                 raise ValueError("Missing command for stdio MCP server")
+            params = StdioServerParameters(
+                command=self.config.command,
+                args=self.config.args
+            )
 
-            reader, writer = await stdio_client(self.config.command, self.config.args) #actual connection between mcp server and client -- the stdin/stdout pipes (read and write wrt to server) 
+            self._stdio_ctx = stdio_client(params)
+            reader, writer = await self._stdio_ctx.__aenter__()
 
             session = ClientSession(reader, writer)
             await session.initialize()
@@ -47,3 +52,7 @@ class MCPSessionManager:
             if self.session:
                 await self.session.close()
                 self.session = None
+
+            if getattr(self, "_stdio_ctx", None) is not None:
+                await self._stdio_ctx.__aexit__(None, None, None)
+                self._stdio_ctx = None

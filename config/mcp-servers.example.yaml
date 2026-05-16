@@ -1,0 +1,9 @@
+#example file which .. actual file contains the number of mcp servers connected to the client 
+
+servers:
+  filesystem:
+    transport: stdio
+    command: python
+    args:
+      - servers/filesystem_server.py
+    max_connections: 1

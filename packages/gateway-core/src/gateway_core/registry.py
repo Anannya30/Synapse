@@ -3,7 +3,7 @@
 #pyyaml -- loads and parses yaml files 
 import yaml
 from pathlib import Path
-from models import MCPServerConfig
+from .models import MCPServerConfig
 
 
 class ServerRegistry:

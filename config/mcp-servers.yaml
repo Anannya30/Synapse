@@ -1,0 +1,10 @@
+#actual file which containes the info related to what actual mcp servers are conencted to the mcp client added in the .gitignore
+
+servers:
+  filesystem:
+    transport: stdio
+    command: python
+    args:
+      - servers/filesystem_server.py
+    max_connections: 1
+    health_check_interval: 30
