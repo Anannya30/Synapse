@@ -1,0 +1,24 @@
+#server registry centralized system for managing and instantiating MCP servers
+#loads and manages instances of MPServeronfig from a yaml file 
+#pyyaml -- loads and parses yaml files 
+import yaml
+from pathlib import Path
+from models import MCPServerConfig
+
+
+class ServerRegistry:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.servers: dict[str, MCPServerConfig] = {}
+
+    def load(self) -> None: #reads YAML file creats MPServerconfig objects
+        raw = yaml.safe_load(self.path.read_text())
+
+        for name, cfg in raw["servers"].items():
+            cfg["name"] = name
+            self.servers[name] = MCPServerConfig(**cfg)
+
+    def get(self, name: str) -> MCPServerConfig: #retrives a registred server by name
+        if name not in self.servers:
+            raise KeyError(f"MCP server '{name}' not found in registry")
+        return self.servers[name]
