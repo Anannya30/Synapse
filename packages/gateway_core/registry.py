@@ -22,3 +22,6 @@ class ServerRegistry:
         if name not in self.servers:
             raise KeyError(f"MCP server '{name}' not found in registry")
         return self.servers[name]
+    
+    def list_servers(self) -> list[str]: #returns a list of all the servers available in YAML
+        return list(self.servers.keys())

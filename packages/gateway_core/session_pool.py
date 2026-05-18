@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from mcp.client.stdio import StdioServerParameters
 from mcp.client.session import ClientSession
 from mcp.client.stdio import stdio_client
+from .registry import ServerRegistry
 
 from .models import MCPServerConfig
 
@@ -96,3 +97,25 @@ class MCPSessionPool:
             # If session is not failed then release normally
             if self.state != SessionState.FAILED:
                 await self.release(s)
+
+class MultiServerSessionPool:
+    def __init__(self, registry: ServerRegistry):
+        self.registry = registry   #stores all the known server configs from yaml
+        self.pools: dict[str, MCPSessionPool] = {} #stores server_name → pool object .. in a dictionary format 
+
+    async def connect_server(self, server_name: str):
+        config = self.registry.get(server_name)
+        pool = MCPSessionPool(config)
+        self.pools[server_name] = pool
+        return pool
+    
+    def get_pool(self, server_name: str) -> MCPSessionPool: #only dict lookup hence fast no need of async .. function helps to reuse pool
+        if server_name not in self.pools:
+            raise KeyError(f"No active pool for server '{server_name}'")
+        
+        return self.pools[server_name]
+    
+    async def connect_all(self):  # connects all the servers available in YAML -- for now creates objects does not fully connect 
+        for server_name in self.registry.list_servers(): #keeping it sequential for now not parallel
+            await self.connect_server(server_name)
+
