@@ -119,3 +119,8 @@ class MultiServerSessionPool:
         for server_name in self.registry.list_servers(): #keeping it sequential for now not parallel
             await self.connect_server(server_name)
 
+    async def initializa_all_sessions(self):
+        for server_name , pool in self.pools.items():
+            session = await pool.acquire() #MCP handshake , initialize a session
+            await pool.release(session) #marks that session is ready to use 
+
