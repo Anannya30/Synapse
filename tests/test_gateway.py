@@ -1,6 +1,6 @@
 import pytest
-from gateway_core.registry import ServerRegistry
-from gateway_core.gateway import MCPGateway
+from packages.gateway_core.registry import ServerRegistry
+from packages.gateway_core.gateway import MCPGateway
 from unittest.mock import AsyncMock, patch
 
 @pytest.mark.asyncio

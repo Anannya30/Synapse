@@ -3,7 +3,7 @@
 servers:
   filesystem:
     transport: stdio
-    command: python
+    command: uv
     args:
       - servers/filesystem_server.py
     max_connections: 1
@@ -16,3 +16,11 @@ servers:
       - run
       - python
       - servers/filesystem_server.py
+
+  notes:
+    transport: stdio
+    command: uv
+    args:
+      - run
+      - python
+      - servers/notes_server.py
