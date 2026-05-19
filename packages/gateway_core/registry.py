@@ -5,7 +5,6 @@ import yaml
 from pathlib import Path
 from .models import MCPServerConfig
 
-
 class ServerRegistry:
     def __init__(self, path: str | Path):
         self.path = Path(path)

@@ -8,3 +8,6 @@ class ToolRegistry:
         for tool in tools:
             full_name = f"{server_name}::{tool.name}"
             self.tools[full_name] = tool
+    
+    def list_tools(self):
+        return list(self.tools.keys())

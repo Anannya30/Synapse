@@ -38,3 +38,21 @@ async def initialize_all_sessions():
 
     assert filesystem_pool.state == SessionState.READY
     assert notes_pool.state == SessionState.READY
+
+    await pool.close_all()
+
+@pytest.mark.asyncio
+async def test_tool_registry():
+    registry = ServerRegistry("config/mcp-servers.yaml")
+    registry.load()
+    pool = MultiServerSessionPool(registry)
+
+    await pool.connect_all()
+    await pool.initialize_all_sessions()
+    try:
+        tools = pool.tool_registry.list_tools()
+        print(tools)
+        assert "filesystem::read_file" in tools
+        assert "notes::add_note" in tools
+    finally:
+        await pool.release()

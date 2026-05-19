@@ -9,6 +9,7 @@ from mcp.client.stdio import StdioServerParameters
 from mcp.client.session import ClientSession
 from mcp.client.stdio import stdio_client
 from .registry import ServerRegistry
+from .tool_registry import ToolRegistry
 
 from .models import MCPServerConfig
 
@@ -29,6 +30,7 @@ class MCPSessionPool:
         self._session: ClientSession | None = None
         self._lock = asyncio.Lock()
         self.state: SessionState = SessionState.CONNECTING
+        self.tool_registry = ToolRegistry()
 
     async def acquire(self) -> ClientSession:
         async with self._lock:
@@ -78,6 +80,16 @@ class MCPSessionPool:
                 self.state = SessionState.READY
                 logger.info("[%s] RELEASED -> READY", self.config.name)
 
+    async def close(self):
+        async with self._lock:
+            if self._session is not None:
+                await self._session.close()
+                self._session = None
+            if getattr(self, "_stdio_ctx", None) is not None:
+                await self._stdio_ctx.__aexit__(None, None, None)
+                self._stdio_ctx = None
+            self.state = SessionState.CLOSED
+
     @asynccontextmanager
     async def session(self):
         """
@@ -119,8 +131,14 @@ class MultiServerSessionPool:
         for server_name in self.registry.list_servers(): #keeping it sequential for now not parallel
             await self.connect_server(server_name)
 
-    async def initializa_all_sessions(self):
+    async def initialize_all_sessions(self):
         for server_name , pool in self.pools.items():
             session = await pool.acquire() #MCP handshake , initialize a session
-            await pool.release(session) #marks that session is ready to use 
+            tools = await session.list_tools()#basically the gatway now knows abt the available tools as well 
+            self.pool_registry.register_tools(server_name, tools)
+            await pool.release(session) #marks that session is ready to use
+    
+    async def close_all(self):
+        for pool in self.pools.values():
+            await pool.close()
 
