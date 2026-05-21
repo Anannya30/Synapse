@@ -10,6 +10,7 @@ from mcp.client.session import ClientSession
 from mcp.client.stdio import stdio_client
 from .registry import ServerRegistry
 from .tool_registry import ToolRegistry
+from .result import Ok , Err
 
 from .models import MCPServerConfig
 
@@ -163,3 +164,21 @@ class MultiServerSessionPool:
         async with pool.session() as session:
             result = await session.call_tool(tool_name , args) #acquire the session , call the tool , and release the session automatically using context manager 
             return result
+        
+    async def parallel_tool_call(self , tool_calls):
+        tasks = []
+        for full_tool_name , args in tool_calls:
+            task = self.call_tool(full_tool_name , args)
+            tasks.append(task)
+        
+        results = await asyncio.gather(*tasks , return_exceptions = True) #enables partial filure handling basically some execute perfectly some fail out of all the tool_calls
+        #asyncio.gather automatically schedules coroutines internally
+        final_results = []
+
+        for result in results :
+            if isinstance(result , Exception):
+                final_results.append(Err(result))
+            else:
+                final_results.append(Ok(result))
+
+        return final_results
