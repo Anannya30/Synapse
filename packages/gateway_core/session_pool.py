@@ -157,3 +157,9 @@ class MultiServerSessionPool:
         for pool in self.pools.values():
             await pool.close()
 
+    async def call_tool(self , full_tool_name : str , args : dict):
+        server_name , tool_name = full_tool_name.split("::" , maxsplit = 1) #split into server_name and tool_name
+        pool = self.get_pool(server_name) # get the MCP session pool using the sever_name in self.pools
+        async with pool.session() as session:
+            result = await session.call_tool(tool_name , args) #acquire the session , call the tool , and release the session automatically using context manager 
+            return result
