@@ -18,15 +18,18 @@ async def test_connect_all():
 
     await pool.connect_all()
 
-    assert "filesystem" in pool.pools
-    assert "filesystem2" in pool.pools
+    try:
+        assert "filesystem" in pool.pools
+        assert "notes" in pool.pools
 
-    assert isinstance(
-        pool.get_pool("filesystem"),
-        MCPSessionPool,
-    )
+        assert isinstance(
+            pool.get_pool("filesystem"),
+            MCPSessionPool,
+        )
+    finally:
+        await pool.close_all()
 @pytest.mark.asyncio
-async def initialize_all_sessions():
+async def test_initialize_all_sessions():
     registry = ServerRegistry("config/mcp-servers.yaml")
     registry.load()
     pool = MultiServerSessionPool(registry)
@@ -55,4 +58,4 @@ async def test_tool_registry():
         assert "filesystem::read_file" in tools
         assert "notes::add_note" in tools
     finally:
-        await pool.release()
+        await pool.close_all()

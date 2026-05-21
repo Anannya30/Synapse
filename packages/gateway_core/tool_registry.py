@@ -4,7 +4,7 @@ class ToolRegistry:
     def __init__(self):
         self.tools = {}
     
-    def registry_tools(self , server_name: str , tools):
+    def register_tools(self , server_name: str , tools):
         for tool in tools:
             full_name = f"{server_name}::{tool.name}"
             self.tools[full_name] = tool

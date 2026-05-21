@@ -22,6 +22,7 @@ class SessionState(str, Enum):
     READY = "READY"
     IN_USE = "IN_USE"
     FAILED = "FAILED"
+    CLOSED = "CLOSED"
 
 
 class MCPSessionPool:
@@ -31,48 +32,67 @@ class MCPSessionPool:
         self._lock = asyncio.Lock()
         self.state: SessionState = SessionState.CONNECTING
         self.tool_registry = ToolRegistry()
+        self._ready_event = asyncio.Event()
+        self._close_event = asyncio.Event()
+        self._background_task: asyncio.Task | None = None
+        self._connect_error: Exception | None = None
+
+    async def _run_session(self):
+        try:
+            if self.config.transport != "stdio":
+                raise NotImplementedError("Only stdio supported")
+            if not self.config.command:
+                raise ValueError("Missing command for stdio MCP server")
+            params  = StdioServerParameters(
+                command = self.config.command,
+                args = self.config.args
+            )
+
+            async with stdio_client(params) as (reader , writer):
+                session = ClientSession(reader, writer)
+                async with session:
+                    await session.initialize()
+                    self._session = session
+                    self.state = SessionState.READY
+                    logger.info("[%s] READY" , self.config.name)
+                    self._ready_event.set()
+
+                    await self._close_event.wait()
+
+                    self.state = SessionState.CLOSED
+                    logger.info("[%s] CLOSED" , self.config.name)
+
+        except Exception as e:
+            self._connect_error = e
+            self.state = SessionState.FAILED
+            logger.exception("[%s] FAILED" , self.config.name)
+            self._ready_event.set()
+
 
     async def acquire(self) -> ClientSession:
         async with self._lock:
-            logger.info("[%s] acquire() called, state=%s", self.config.name, self.state)
-
+            
+            if self.state == SessionState.CLOSED:
+                raise RuntimeError(f"[{self.config.name}] Cannot acquire a CLOSED session")
             if self.state == SessionState.FAILED:
                 raise RuntimeError(f"[{self.config.name}] Session is FAILED")
 
             if self._session is None:
                 self.state = SessionState.CONNECTING
-                logger.info("[%s] CONNECTING", self.config.name)
+                self._background_task = asyncio.create_task(self._run_session())
+        
+        await self._ready_event.wait() # wait outside the lock so _run_session() can update state
 
-                if self.config.transport != "stdio":
-                    self.state = SessionState.FAILED
-                    raise NotImplementedError("Only stdio supported in Step 2")
+        if self.state == SessionState.FAILED:
+            raise RuntimeError(
+                f"[{self.config.name}] Failed to connect: {self._connect_error}"
+            ) 
 
-                if not self.config.command:
-                    self.state = SessionState.FAILED
-                    raise ValueError("Missing command for stdio MCP server")
-                
-                params = StdioServerParameters(
-                command=self.config.command,
-                args=self.config.args
-                )
-
-                self._stdio_ctx = stdio_client(params)
-                reader, writer = await self._stdio_ctx.__aenter__()
-
-                self.state = SessionState.INITIALIZING
-                logger.info("[%s] INITIALIZING", self.config.name)
-
-                session = ClientSession(reader, writer)
-                await session.initialize()
-
-                self._session = session
-                self.state = SessionState.READY
-                logger.info("[%s] READY", self.config.name)
-
+        async with self._lock:
             self.state = SessionState.IN_USE
             logger.info("[%s] IN_USE", self.config.name)
-
             return self._session
+      
 
     async def release(self, session: ClientSession) -> None:
         async with self._lock:
@@ -81,39 +101,34 @@ class MCPSessionPool:
                 logger.info("[%s] RELEASED -> READY", self.config.name)
 
     async def close(self):
-        async with self._lock:
-            if self._session is not None:
-                await self._session.close()
-                self._session = None
-            if getattr(self, "_stdio_ctx", None) is not None:
-                await self._stdio_ctx.__aexit__(None, None, None)
-                self._stdio_ctx = None
+        self._close_event.set()
+        if self._background_task is not None :
+            try:
+                await asyncio.wait_for(self._background_task , timeout = 5.0)
+            except Exception:
+                pass
             self.state = SessionState.CLOSED
+            logger.info("[%s] CLOSED" , self.config.name)
 
     @asynccontextmanager
     async def session(self):
-        """
-        Context manager that automatically acquires and releases session.
-        Prevents session leak if tool call fails with exception.
-        """
         s = await self.acquire()
         try:
             yield s
-        except Exception:
-            # If something fails during usage means that session may be broken
+        except Exception :
             async with self._lock:
                 self.state = SessionState.FAILED
-                logger.exception("[%s] Session FAILED during use", self.config.name)
+                logger.exception("[%s] Session FAILED during use" , self.config.name)
             raise
         finally:
-            # If session is not failed then release normally
             if self.state != SessionState.FAILED:
                 await self.release(s)
 
 class MultiServerSessionPool:
     def __init__(self, registry: ServerRegistry):
         self.registry = registry   #stores all the known server configs from yaml
-        self.pools: dict[str, MCPSessionPool] = {} #stores server_name → pool object .. in a dictionary format 
+        self.pools: dict[str, MCPSessionPool] = {} #stores server_name → pool object .. in a dictionary format
+        self.tool_registry = ToolRegistry() 
 
     async def connect_server(self, server_name: str):
         config = self.registry.get(server_name)
@@ -134,8 +149,8 @@ class MultiServerSessionPool:
     async def initialize_all_sessions(self):
         for server_name , pool in self.pools.items():
             session = await pool.acquire() #MCP handshake , initialize a session
-            tools = await session.list_tools()#basically the gatway now knows abt the available tools as well 
-            self.pool_registry.register_tools(server_name, tools)
+            tools_result = await session.list_tools() #basically the gatway now knows abt the available tools as well 
+            self.tool_registry.register_tools(server_name, tools_result.tools)
             await pool.release(session) #marks that session is ready to use
     
     async def close_all(self):

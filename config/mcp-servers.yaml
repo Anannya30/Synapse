@@ -5,6 +5,8 @@ servers:
     transport: stdio
     command: uv
     args:
+      - run
+      - python
       - servers/filesystem_server.py
     max_connections: 1
     health_check_interval: 30
