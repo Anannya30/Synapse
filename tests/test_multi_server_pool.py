@@ -6,6 +6,7 @@ from packages.gateway_core.session_pool import (
     MCPSessionPool,
     SessionState,
 )
+from packages.gateway_core.result import Ok
 
 
 @pytest.mark.asyncio
@@ -59,3 +60,28 @@ async def test_tool_registry():
         assert "notes::add_note" in tools
     finally:
         await pool.close_all()
+
+@pytest.mark.asyncio
+async def test_parallel_tool_call():
+    registry = ServerRegistry("config/mcp-servers.yaml")
+    registry.load()
+
+    pool = MultiServerSessionPool(registry)
+
+    await pool.connect_all()
+    await pool.initialize_all_sessions()
+
+    try:
+        results = await pool.parallel_tool_call([
+            ("notes::add_note",{"text": "hello"}),
+            ("filesystem::write_file",{"path": "test.txt","content": "parallel test"}),
+        ])
+        print(results)
+
+        assert len(results) == 2
+        assert isinstance(results[0], Ok)
+        assert isinstance(results[1], Ok)
+    finally:
+        await pool.close_all()
+
+
