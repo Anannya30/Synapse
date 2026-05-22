@@ -11,6 +11,7 @@ from mcp.client.stdio import stdio_client
 from .registry import ServerRegistry
 from .tool_registry import ToolRegistry
 from .result import Ok , Err
+from .capability import CapabilitySnapshot
 
 from .models import MCPServerConfig
 
@@ -182,3 +183,10 @@ class MultiServerSessionPool:
                 final_results.append(Ok(result))
 
         return final_results
+
+    def capability_screenshot(self):
+        servers = {}
+        for server_name , pool in self.pools.items():
+            servers[server_name] = pool.state.value
+            tools = self.tool_registry.list_tools()
+        return CapabilitySnapshot(servers=servers, tools=tools)
