@@ -111,3 +111,25 @@ async def test_refresh_loop():
     finally :
         await pool.stop_refresh_task()
         await pool.close_all()
+
+@pytest.mark.asyncio
+async def test_session_reset():
+
+    registry = ServerRegistry("config/mcp-servers.yaml")
+    registry.load()
+    config = registry.get("filesystem")
+
+    pool = MCPSessionPool(config)
+    session = await pool.acquire()
+
+    assert session is not None
+    assert pool.state == SessionState.IN_USE
+
+    await pool.release(session)
+
+    await pool.reset() #now reset everything 
+    assert pool._session is None #verify that runtime cleaned properly
+
+    assert pool._background_task is None
+    assert pool._connect_error is None
+    assert pool.state == SessionState.CONNECTING
