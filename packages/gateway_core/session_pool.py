@@ -131,6 +131,8 @@ class MultiServerSessionPool:
         self.registry = registry   #stores all the known server configs from yaml
         self.pools: dict[str, MCPSessionPool] = {} #stores server_name → pool object .. in a dictionary format
         self.tool_registry = ToolRegistry() 
+        self.refresh_interval = 10 #for background refresh after n secs
+        self._refresh_task = None
 
     async def connect_server(self, server_name: str):
         config = self.registry.get(server_name)
@@ -190,3 +192,37 @@ class MultiServerSessionPool:
             servers[server_name] = pool.state.value
             tools = self.tool_registry.list_tools()
         return CapabilitySnapshot(servers=servers, tools=tools)
+    
+    async def refresh_loop(self):
+        while True:
+            await asyncio.sleep(self.refresh_interval)
+
+            for server_name , pool in self.pools.items():
+                try :
+                    session = await pool.acquire()
+                    pool.state = SessionState.READY
+                    tools_result = await session.list_tools()
+                    self.tool_registry.register_tools(
+                        server_name,
+                        tools_result.tools,
+                    )
+                    await pool.release(session)
+
+                except Exception:
+                    pool.state = SessionState.FAILED
+                    
+    def start_refresh_task(self):                         
+        self._refresh_task = asyncio.create_task(
+            self.refresh_loop()
+        )          
+                    
+    async def stop_refresh_task(self):
+        if self._refresh_task:
+            self._refresh_task.cancel()
+            try:
+                await self._refresh_task
+            except asyncio.CancelledError:
+                pass 
+
+
+    
