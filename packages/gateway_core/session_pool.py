@@ -53,7 +53,7 @@ class MCPSessionPool:
             async with stdio_client(params) as (reader , writer):
                 session = ClientSession(reader, writer)
                 async with session:
-                    await session.initialize()
+                    await session.initialize() #MCP handshake
                     self._session = session
                     self.state = SessionState.READY
                     logger.info("[%s] READY" , self.config.name)
@@ -186,11 +186,11 @@ class MultiServerSessionPool:
 
         return final_results
 
-    def capability_screenshot(self):
+    def capability_snapshot(self):
         servers = {}
         for server_name , pool in self.pools.items():
             servers[server_name] = pool.state.value
-            tools = self.tool_registry.list_tools()
+        tools = self.tool_registry.list_tools()
         return CapabilitySnapshot(servers=servers, tools=tools)
     
     async def refresh_loop(self):
@@ -209,7 +209,8 @@ class MultiServerSessionPool:
                     await pool.release(session)
 
                 except Exception:
-                    pool.state = SessionState.FAILED
+                    logger.exception("[s] Refresh failed " , server_name)
+                    await pool.reset()
                     
     def start_refresh_task(self):                         
         self._refresh_task = asyncio.create_task(
@@ -224,3 +225,13 @@ class MultiServerSessionPool:
             except asyncio.CancelledError:
                 pass 
     
+    async def reset(self):
+        await self.close() #shutdown currebt runtime cleanly , releases background task , subprocess ending MCP session
+        self._session = None
+
+        self._ready_event = asyncio.Event()
+        self._close_event = asyncio.Event()
+        self._background_task = None
+        self._connect_error = None
+
+        self.state = SessionState.CONNECTING
