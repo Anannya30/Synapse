@@ -112,6 +112,17 @@ class MCPSessionPool:
             self.state = SessionState.CLOSED
             logger.info("[%s] CLOSED" , self.config.name)
 
+    async def reset(self):
+        await self.close() #shutdown currebt runtime cleanly , releases background task , subprocess ending MCP session
+        self._session = None
+
+        self._ready_event = asyncio.Event()
+        self._close_event = asyncio.Event()
+        self._background_task = None
+        self._connect_error = None
+
+        self.state = SessionState.CONNECTING
+
     @asynccontextmanager
     async def session(self):
         s = await self.acquire()
@@ -225,13 +236,4 @@ class MultiServerSessionPool:
             except asyncio.CancelledError:
                 pass 
     
-    async def reset(self):
-        await self.close() #shutdown currebt runtime cleanly , releases background task , subprocess ending MCP session
-        self._session = None
-
-        self._ready_event = asyncio.Event()
-        self._close_event = asyncio.Event()
-        self._background_task = None
-        self._connect_error = None
-
-        self.state = SessionState.CONNECTING
+    
