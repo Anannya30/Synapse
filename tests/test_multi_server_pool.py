@@ -1,4 +1,5 @@
 import pytest
+import asyncio
 
 from packages.gateway_core.registry import ServerRegistry
 from packages.gateway_core.session_pool import (
@@ -84,4 +85,29 @@ async def test_parallel_tool_call():
     finally:
         await pool.close_all()
 
+@pytest.mark.asyncio
+async def test_refresh_loop():
+    registry = ServerRegistry("config/mcp-servers.yaml")
+    registry.load()
 
+    pool = MultiServerSessionPool(registry)
+
+    await pool.connect_all()
+    await pool.initialize_all_sessions()
+
+    try:
+        pool.refresh_interval = 1 #after every one sec refresh is executed 
+        pool.start_refresh_task()
+
+        await asyncio.sleep(2) #waits for 2 sec in between 2 refresh cycles 
+
+        assert pool._refresh_task is not None #checks if task is actually created
+
+        tools = pool.tool_registry.list_tools()
+
+        assert "filesystem::read_file" in tools #checks if these tools exist in the registry 
+        assert "notes::add_note" in tools
+
+    finally :
+        await pool.stop_refresh_task()
+        await pool.close_all()

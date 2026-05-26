@@ -223,6 +223,4 @@ class MultiServerSessionPool:
                 await self._refresh_task
             except asyncio.CancelledError:
                 pass 
-
-
     
