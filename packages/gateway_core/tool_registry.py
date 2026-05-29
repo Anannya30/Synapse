@@ -14,7 +14,7 @@ class ToolRegistry:
             self.indexer.index_tool(
                 full_tool_name = full_name,
                 description=tool.description,
-                input_schema=tool.input_schema
+                input_schema=tool.inputSchema
             )
     
     def list_tools(self):
