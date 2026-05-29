@@ -1,15 +1,33 @@
 #indexes tools whenever they are registred -- helps in searching what tool is required when a query is sent by client 
 # eg push to github and notify slack -- tools required github :: commit() and slack :: send_message() .. with the help of description we can do semantic searching and retrieve the required tools 
-
+#connected to tool registry as related to tool lifecycle not session lifecycle
 class ToolIndexer:
     def __init__(self):
         self.documents = {}
+
+    def build_search_text(self , full_tool_name:str , description:str , input_schema:dict)->str: #stores normal schema in a semantic retireval friendly way 
+        properties = input_schema.get("properties" , {})
+        inputs = []
+
+        for name , info in properties.items(): 
+            field_type = info.get("type" , "unknown")
+
+            inputs.append(f" - {name}({field_type})")
+        inputs_text = ", ".join(inputs)
+        search_text = (
+            f"Tool: {full_tool_name}\n"
+            f"Description: {description}\n"
+            f"Inputs: {inputs_text}"
+        )
+        return search_text
+
 
     def index_tool(self , full_tool_name : str , description : str , input_schema : dict):
         document = {
             "name" : full_tool_name,
             "description" : description,
             "input_schema" : input_schema,
+            "search_text": self.build_search_text(full_tool_name, description, input_schema)
         }
 
         self.documents[full_tool_name]= document
