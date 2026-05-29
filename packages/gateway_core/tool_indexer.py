@@ -1,6 +1,9 @@
 #indexes tools whenever they are registred -- helps in searching what tool is required when a query is sent by client 
 # eg push to github and notify slack -- tools required github :: commit() and slack :: send_message() .. with the help of description we can do semantic searching and retrieve the required tools 
 #connected to tool registry as related to tool lifecycle not session lifecycle
+
+from .embeddings import generate_embedding
+
 class ToolIndexer:
     def __init__(self):
         self.documents = {}
@@ -21,14 +24,19 @@ class ToolIndexer:
         )
         return search_text
 
-
+    
     def index_tool(self , full_tool_name : str , description : str , input_schema : dict):
+        search_text = self.build_search_text(full_tool_name, description, input_schema)
+        embedding = generate_embedding(search_text)
+
         document = {
             "name" : full_tool_name,
             "description" : description,
             "input_schema" : input_schema,
-            "search_text": self.build_search_text(full_tool_name, description, input_schema)
+            "search_text": search_text,
+            "embedding": embedding, #currently storing it memory later will sift to chromaDB for storing vector embeddings
         }
+        
 
         self.documents[full_tool_name]= document
 

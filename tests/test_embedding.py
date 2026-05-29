@@ -1,7 +1,7 @@
-from packages.gateway_core.embeddings import generate_embeddings
+from packages.gateway_core.embeddings import generate_embedding
 
 
-embedding = generate_embeddings(
+embedding = generate_embedding(
     "Send a Slack message"
 )
 
