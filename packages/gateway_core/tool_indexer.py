@@ -3,6 +3,7 @@
 #connected to tool registry as related to tool lifecycle not session lifecycle
 
 from .embeddings import generate_embedding
+import numpy as np
 
 class ToolIndexer:
     def __init__(self):
@@ -42,3 +43,11 @@ class ToolIndexer:
 
     def get_all_documents(self):
         return list(self.documents.values())
+    
+    def cosine_similarity(self , embedding1: list[float] , embedding2: list[float])->float:
+        vec1 = np.array(embedding1)
+        vec2 = np.array(embedding2)
+
+        similarity = np.dot(vec1 , vec2) /(np.linalg.norm(vec1) * np.linalg.norm(vec2))
+
+        return float(similarity)
