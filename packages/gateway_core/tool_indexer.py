@@ -51,3 +51,16 @@ class ToolIndexer:
         similarity = np.dot(vec1 , vec2) /(np.linalg.norm(vec1) * np.linalg.norm(vec2))
 
         return float(similarity)
+    
+    def search(self , query : str , top_k : int = 5):
+        query_embedding = generate_embedding(query)
+        results = []
+
+        for document in self.documents.values():
+            score = self.cosine_similarity(query_embedding , document["embedding"])
+
+            results.append((score , document))
+
+        results.sort(key = lambda x: x [0] , reverse = True)
+
+        return results[:top_k]
