@@ -5,7 +5,7 @@ from packages.gateway_core.session_pool import MultiServerSessionPool
 
 @pytest.mark.asyncio
 async def test_tool_search():
-    registry = ServerRegistry("config/mcp-server.yaml")
+    registry = ServerRegistry("config/mcp-servers.yaml")
     registry.load()
 
     pool = MultiServerSessionPool(registry)
