@@ -12,6 +12,7 @@ from .registry import ServerRegistry
 from .tool_registry import ToolRegistry
 from .result import Ok , Err
 from .capability import CapabilitySnapshot
+from packages.gateway_core.validator import validate_tool_args
 
 from .models import MCPServerConfig
 
@@ -173,6 +174,8 @@ class MultiServerSessionPool:
             await pool.close()
 
     async def call_tool(self , full_tool_name : str , args : dict):
+        tool = self.tool_registry.tools[full_tool_name]
+        validate_tool_args(schema = tool.inputSchema , args =args)
         server_name , tool_name = full_tool_name.split("::" , maxsplit = 1) #split into server_name and tool_name
         pool = self.get_pool(server_name) # get the MCP session pool using the sever_name in self.pools
         async with pool.session() as session:

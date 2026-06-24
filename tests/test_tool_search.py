@@ -1,7 +1,7 @@
-import pytest
-
 from packages.gateway_core.registry import ServerRegistry
 from packages.gateway_core.session_pool import MultiServerSessionPool
+import pytest
+from jsonschema import ValidationError
 
 @pytest.mark.asyncio
 async def test_tool_search():
@@ -23,3 +23,20 @@ async def test_tool_search():
             
     finally :
         await pool.close_all()
+
+@pytest.mark.asyncio
+async def test_invalid_tool_arguments():
+    registry = ServerRegistry("config/mcp-servers.yaml")
+    registry.load()
+    pool = MultiServerSessionPool(registry)
+
+    await pool.connect_all()
+    await pool.initialize_all_sessions()
+
+    try:
+        with pytest.raises(ValidationError):
+            await pool.call_tool("filesystem::read_file" , {"path":123})
+    finally:
+        await pool.close_all()
+
+    
