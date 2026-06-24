@@ -19,3 +19,17 @@ class ToolRegistry:
     
     def list_tools(self):
         return list(self.tools.keys())
+    
+    def export_catalog(self):
+        catalog = []
+
+        for full_name , tool in self.tools.items():
+            catalog.append(
+                {
+                    "name" : full_name,
+                    "description" : tool.description,
+                    "input_schema" : tool.inputSchema,
+                }
+            )
+            return catalog
+        

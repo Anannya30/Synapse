@@ -39,4 +39,28 @@ async def test_invalid_tool_arguments():
     finally:
         await pool.close_all()
 
-    
+@pytest.mark.asyncio
+async def test_export_catalog():
+    registry = ServerRegistry("config/mcp-servers.yaml")
+    registry.load()
+
+    pool = MultiServerSessionPool(registry)
+
+    await pool.connect_all()
+    await pool.initialize_all_sessions()
+
+    try:
+        catalog = pool.tool_registry.export_catalog()
+
+        assert len(catalog)>0
+
+        first_tool = catalog[0]
+
+        assert "name" in first_tool
+        assert "description" in first_tool
+        assert "input_schema" in first_tool
+
+        print(catalog[:2])
+
+    finally :
+        await pool.close_all()
