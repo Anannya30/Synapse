@@ -20,10 +20,14 @@ class ToolRegistry:
     def list_tools(self):
         return list(self.tools.keys())
     
-    def export_catalog(self):
+    def export_catalog(self , tool_names = None):
         catalog = []
 
-        for full_name , tool in self.tools.items():
+        if tool_names is None:
+            tool_names = self.tools.keys()
+
+        for full_name in tool_names:
+            tool = self.tools[full_name]
             catalog.append(
                 {
                     "name" : full_name,
@@ -31,5 +35,5 @@ class ToolRegistry:
                     "input_schema" : tool.inputSchema,
                 }
             )
-            return catalog
+        return catalog
         

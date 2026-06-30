@@ -64,3 +64,29 @@ async def test_export_catalog():
 
     finally :
         await pool.close_all()
+
+@pytest.mark.asyncio
+async def test_export_selected_tools():
+    registry = ServerRegistry("config/mcp-servers.yaml")
+    registry.load()
+
+    pool = MultiServerSessionPool(registry)
+
+    await pool.connect_all()
+    await pool.initialize_all_sessions()
+
+    try:
+        catalog = pool.tool_registry.export_catalog(
+            [
+                "filesystem::read_file",
+                "notes::add_note",
+            ]
+        )
+
+        assert len(catalog) == 2
+        names = [tool["name"] for tool in catalog]
+        assert "filesystem::read_file" in names
+        assert "notes::add_note" in names
+    
+    finally :
+        await pool.close_all()
