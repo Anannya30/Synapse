@@ -4,10 +4,17 @@
 
 from .embeddings import generate_embedding
 import numpy as np
+import chromadb
 
 class ToolIndexer:
     def __init__(self):
         self.documents = {}
+
+        self.client = chromadb.Client()
+
+        self.collection = self.client.get_or_create_collection(
+            name = "tool_index"
+        )
 
     def build_search_text(self , full_tool_name:str , description:str , input_schema:dict)->str: #stores normal schema in a semantic retireval friendly way 
         properties = input_schema.get("properties" , {})
@@ -40,6 +47,17 @@ class ToolIndexer:
         
 
         self.documents[full_tool_name]= document
+
+        self.collection.add(
+            ids = [full_tool_name],
+            documents = [search_text],
+            metadatas = [
+                {
+                    "tool_name" : full_tool_name
+                }
+            ],
+            embeddings=[embedding],
+        )
 
     def get_all_documents(self):
         return list(self.documents.values())
