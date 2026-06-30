@@ -70,15 +70,27 @@ class ToolIndexer:
 
         return float(similarity)
     
-    def search(self , query : str , top_k : int = 5):
+    def search(self , query : str , top_k : int = 5): #instead of interating through all the alvailable tools to find the relevant one using cosine similarity we use chromadb to find the nearest vector -- reduces time
         query_embedding = generate_embedding(query)
-        results = []
+        results = self.collection.query(
+            query_embeddings = [query_embedding],
+            n_results=top_k,
+        )
+        search_results = []
 
-        for document in self.documents.values():
-            score = self.cosine_similarity(query_embedding , document["embedding"])
+        ids = results["ids"][0]
+        documents = results["documents"][0]
+        metadatas = results["metadatas"][0]
+        distances = results["distances"][0]
 
-            results.append((score , document))
-
-        results.sort(key = lambda x: x [0] , reverse = True)
-
-        return results[:top_k]
+        for tool_id , document , metadata , distance in zip(ids , documents , metadatas , distances):
+            search_results.append(
+                (
+                    distance , {
+                        "name" : tool_id,
+                        "search_text":document , 
+                        "metadata" : metadata,
+                    },
+                )
+            )
+        return search_results
