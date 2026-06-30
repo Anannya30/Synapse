@@ -74,7 +74,7 @@ async def test_parallel_tool_call():
 
     try:
         results = await pool.parallel_tool_call([
-            ("notes::add_note",{"text": "hello"}),
+            ("notes::add_note",{"note": "hello"}),
             ("filesystem::write_file",{"path": "test.txt","content": "parallel test"}),
         ])
         print(results)
