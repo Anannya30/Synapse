@@ -2,6 +2,7 @@ from packages.gateway_core.planner_models import PlanStep , WorkflowPlan
 import pytest
 from pydantic import ValidationError
 from packages.gateway_core.planner_utils import get_workflow_plan_schema
+from packages.gateway_core.planner_utils import tool_to_compact_repr
 
 def test_create_plan_step():
     step = PlanStep(
@@ -77,3 +78,74 @@ def test_schema_contains_descriptions():
     assert "description" in tool_property
     assert isinstance(tool_property["description"], str)
     assert tool_property["description"] != ""
+
+sample_tool = {
+    "name": "filesystem::read_file",
+    "description": "Reads a text file.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "path": {
+                "type": "string"
+            },
+            "encoding": {
+                "type": "string"
+            }
+        },
+        "required": ["path"]
+    }
+}
+
+def test_tool_to_compact_repr_basic():
+    compact = tool_to_compact_repr(sample_tool)
+
+    assert "Tool: filesystem::read_file" in compact
+    assert "Description: Reads a text file." in compact
+    assert "Parameters:" in compact
+    assert "- path (string)" in compact
+    assert "- encoding (string)" in compact
+    assert "- path (string) [required]" in compact
+    assert "- encoding (string) [required]" not in compact
+
+def test_missing_description():
+    tool = {
+        "name": "filesystem::ping",
+        "input_schema": {
+            "properties": {},
+            "required": []
+        }
+    }
+
+    compact = tool_to_compact_repr(tool)
+    assert "No description available." in compact
+
+def test_no_required_parameters():
+    tool = {
+        "name": "filesystem::list",
+        "description": "Lists files.",
+        "input_schema": {
+            "properties": {
+                "path": {
+                    "type": "string"
+                }
+            }
+        }
+    }
+
+    compact = tool_to_compact_repr(tool)
+
+    assert "- path (string)" in compact
+    assert "[required]" not in compact
+
+def test_tool_with_no_parameters():
+    tool = {
+        "name": "system::health_check",
+        "description": "Checks system health.",
+        "input_schema": {
+            "properties": {},
+            "required": []
+        }
+    }
+
+    compact = tool_to_compact_repr(tool)
+    assert "Parameters:" in compact
