@@ -3,6 +3,7 @@ import pytest
 from pydantic import ValidationError
 from packages.gateway_core.planner_utils import get_workflow_plan_schema
 from packages.gateway_core.planner_utils import tool_to_compact_repr
+from packages.gateway_core.planner_utils import build_planner_prompt
 
 def test_create_plan_step():
     step = PlanStep(
@@ -149,3 +150,14 @@ def test_tool_with_no_parameters():
 
     compact = tool_to_compact_repr(tool)
     assert "Parameters:" in compact
+
+def test_prompt_contains_task():
+    prompt = build_planner_prompt(
+        task = "Read notes.txt",
+        tools = [sample_tool],
+    )
+    assert "Read notes.txt" in prompt
+    assert "filesystem::read_file" in prompt
+    assert "Reads a text file" in prompt
+    assert '"steps"' in prompt
+    assert "Only use the provided tools." in prompt
