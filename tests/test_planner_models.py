@@ -3,9 +3,9 @@ import pytest
 from pydantic import ValidationError
 from packages.gateway_core.planner_utils import get_workflow_plan_schema
 from packages.gateway_core.planner_utils import tool_to_compact_repr
-from packages.gateway_core.planner_utils import build_planner_prompt
+from packages.gateway_core.planner_utils import build_planner_prompt, plan_to_dot
 from packages.gateway_core.planner import Planner
-from packages.gateway_core.validator import PlanValidator,  PlanningError 
+from packages.gateway_core.validator import PlanValidator, PlanningError
 
 #testing plan creation
 def test_create_plan_step():
@@ -278,3 +278,27 @@ def test_cycle_detection():
     )
     with pytest.raises(PlanningError):
         validator.validate_no_cycles(plan)
+
+#testing graphvz dot generator
+def test_plan_to_dot():
+
+    plan = WorkflowPlan(
+        steps=[
+            PlanStep(
+                id="s1",
+                tool="filesystem::read_file",
+                args={}
+            ),
+            PlanStep(
+                id="s2",
+                tool="filesystem::write_file",
+                args={},
+                depends_on=["s1"]
+            )
+        ]
+    )
+
+    dot = plan_to_dot(plan)
+
+    assert "digraph Workflow" in dot
+    assert '"s1" -> "s2"' in dot

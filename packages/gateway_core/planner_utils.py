@@ -60,3 +60,20 @@ def build_planner_prompt(task:str , tools : list[dict])->str:
     - Do NOT include explanations.
     """
     return prompt
+
+def plan_to_dot(plan : WorkflowPlan) ->str:
+    lines = [
+        "digraph Workflow {"
+    ]
+    for step in plan.steps:
+        lines.append(
+            f'   "{step.id}" [label="{step.tool}"];'
+        )
+    for step in plan.steps:
+        for dependency in step.depends_on:
+            lines.append(
+                f'   "{dependency}" -> "{step.id}";'
+            )
+
+    lines.append("}")
+    return "\n".join(lines)
