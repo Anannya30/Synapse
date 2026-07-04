@@ -256,3 +256,25 @@ def test_invalid_dependency():
 
     with pytest.raises(PlanningError):
         validator.validate_dependencies(plan)
+
+def test_cycle_detection():
+    validator = PlanValidator()
+
+    plan = WorkflowPlan(
+        steps = [
+            PlanStep(
+                id = "s1",
+                tool = "filesystem::read_file",
+                args = {},
+                depends_on=["s2"]
+                ),
+            PlanStep(
+                id = "s2",
+                tool = "filesystem::write_file",
+                args = {},
+                depends_on=["s1"]
+            )
+        ]
+    )
+    with pytest.raises(PlanningError):
+        validator.validate_no_cycles(plan)

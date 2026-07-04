@@ -30,3 +30,29 @@ class PlanValidator:
                     raise PlanningError(
                         f"Unkown dependency '{dependency}' in step '{step.id}'."
                     )
+                
+    def validate_no_cycles(self, plan: WorkflowPlan) -> None: #Raise PlanningError if there is a cycle in step dependencies.
+        graph = {step.id: step.depends_on for step in plan.steps}
+        visited = set()
+        visiting = set()
+
+        def dfs(node):
+            if node in visiting:
+                raise PlanningError(f"Circular dependency detected at '{node}'.")
+            if node in visited:
+                return
+            visiting.add(node)
+
+            for dependency in graph.get(node, []):
+                dfs(dependency)
+
+            visiting.remove(node)
+            visited.add(node)
+
+        for node in graph:
+            dfs(node)
+
+    def validate(self , plan:WorkflowPlan , available_tools : list[dict]): #creting one public method which calls all the individual validating methods
+        self.validate_tools(plan , available_tools)
+        self.validate_dependencies(plan)
+        self.validate_no_cycles(plan)
