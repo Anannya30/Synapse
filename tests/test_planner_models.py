@@ -6,6 +6,7 @@ from packages.gateway_core.planner_utils import tool_to_compact_repr
 from packages.gateway_core.planner_utils import build_planner_prompt
 from packages.gateway_core.planner import Planner
 
+
 def test_create_plan_step():
     step = PlanStep(
         id = "s1",
@@ -173,3 +174,4 @@ def test_planner_build_prompt():
 
     assert "Read notes.txt" in prompt
     assert "filesystem::read_file" in prompt
+

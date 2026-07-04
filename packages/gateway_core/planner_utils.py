@@ -54,7 +54,9 @@ def build_planner_prompt(task:str , tools : list[dict])->str:
     - Only use the provided tools.
     - Do not invent tool names.
     - Every dependency must reference an existing step.
-    - Output only valid JSON.
+    - Return ONLY raw JSON.
+    - Do NOT wrap the JSON in markdown.
+    - Do NOT use ```json fences.
+    - Do NOT include explanations.
     """
-
     return prompt
