@@ -20,3 +20,13 @@ class PlanValidator:
                 raise PlanningError(
                     f"Unknown tool : {step.tool}"
                 )
+            
+    def validate_dependencies(self , plan: WorkflowPlan) ->None: #Ensureing every dependency refers to an existing step
+        step_ids = {step.id for step in plan.steps}
+
+        for step in plan.steps:
+            for dependency in step.depends_on:
+                if dependency not in step_ids:
+                    raise PlanningError(
+                        f"Unkown dependency '{dependency}' in step '{step.id}'."
+                    )

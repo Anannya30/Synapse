@@ -5,9 +5,9 @@ from packages.gateway_core.planner_utils import get_workflow_plan_schema
 from packages.gateway_core.planner_utils import tool_to_compact_repr
 from packages.gateway_core.planner_utils import build_planner_prompt
 from packages.gateway_core.planner import Planner
-from packages.gateway_core.validator import PlanValidator,  PlanningError
+from packages.gateway_core.validator import PlanValidator,  PlanningError 
 
-
+#testing plan creation
 def test_create_plan_step():
     step = PlanStep(
         id = "s1",
@@ -56,6 +56,7 @@ def test_empty_step_id():
             tool="filesystem::read_file",
         )
 
+#testing dictionary formation
 def test_schema_is_dictionary():
     schema = get_workflow_plan_schema()
     assert isinstance(schema , dict)
@@ -99,7 +100,7 @@ sample_tool = {
         "required": ["path"]
     }
 }
-
+#testing the function compact_repr_basic
 def test_tool_to_compact_repr_basic():
     compact = tool_to_compact_repr(sample_tool)
 
@@ -176,6 +177,7 @@ def test_planner_build_prompt():
     assert "Read notes.txt" in prompt
     assert "filesystem::read_file" in prompt
 
+#validating tools
 def test_validate_tools_success():
     validator = PlanValidator()
 
@@ -215,3 +217,42 @@ def test_validate_tools_failure():
 
     with pytest.raises(PlanningError):
         validator.validate_tools(plan, tools)
+
+#testing dependencies
+def test_validate_dependencies():
+    validator = PlanValidator()
+    plan = WorkflowPlan(
+        steps=[
+            PlanStep(
+                id="s1",
+                tool="filesystem::read_file",
+                args={}
+            ),
+            PlanStep(
+                id="s2",
+                tool="filesystem::write_file",
+                args={},
+                depends_on=["s1"]
+            )
+        ]
+    )
+
+    validator.validate_dependencies(plan)
+
+def test_invalid_dependency():
+
+    validator = PlanValidator()
+
+    plan = WorkflowPlan(
+        steps=[
+            PlanStep(
+                id="s1",
+                tool="filesystem::read_file",
+                args={},
+                depends_on=["does_not_exist"]
+            )
+        ]
+    )
+
+    with pytest.raises(PlanningError):
+        validator.validate_dependencies(plan)
