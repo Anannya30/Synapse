@@ -5,6 +5,7 @@ from packages.gateway_core.planner_utils import get_workflow_plan_schema
 from packages.gateway_core.planner_utils import tool_to_compact_repr
 from packages.gateway_core.planner_utils import build_planner_prompt
 from packages.gateway_core.planner import Planner
+from packages.gateway_core.validator import PlanValidator,  PlanningError
 
 
 def test_create_plan_step():
@@ -175,3 +176,42 @@ def test_planner_build_prompt():
     assert "Read notes.txt" in prompt
     assert "filesystem::read_file" in prompt
 
+def test_validate_tools_success():
+    validator = PlanValidator()
+
+    plan = WorkflowPlan(
+        steps = [
+            PlanStep(
+                id = "s1",
+                tool = "filesystem::read_file",
+                args = {},
+            )
+        ]
+    )
+
+    tools = [
+        {
+            "name" : "filesystem::read_file"
+        }
+    ]
+    validator.validate_tools(plan , tools)
+
+def test_validate_tools_failure():
+    validator = PlanValidator()
+    plan = WorkflowPlan(
+        steps = [
+            PlanStep(
+                id = "s1",
+                tool = "github::create_branch",
+                args = {},
+            )
+        ]
+    )
+    tools = [
+        {
+            "name": "filesystem::read_file"
+        }
+    ]
+
+    with pytest.raises(PlanningError):
+        validator.validate_tools(plan, tools)

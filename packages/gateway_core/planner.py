@@ -6,16 +6,16 @@ import json
 
 class Planner:
     def __init__(self, llm_client: LLMClient | None = None):
-        if llm_client is None:
-            self.llm_client = LLMClient()
-        else:
-            self.llm_client = llm_client
+        self.llm_client = llm_client
 
     def build_prompt(self, task: str, tools: list[dict]) -> str:  # coordinates the workflow planning process.
         return build_planner_prompt(task, tools)
 
     def generate_plan(self, task: str, tools: list[dict]) -> WorkflowPlan:
         prompt = self.build_prompt(task, tools)
+        
+        self.llm_client = LLMClient()
+
         response = self.llm_client.generate(prompt)
 
         response = response.strip() #removing code fences if Gemini added them
