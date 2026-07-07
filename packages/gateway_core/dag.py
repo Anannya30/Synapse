@@ -1,4 +1,5 @@
 from .dag_models import DAGNode
+from collections import deque
 
 class WorkflowDAG:
     def __init__(self):
@@ -25,4 +26,37 @@ class WorkflowDAG:
         destination = self.nodes[to_node]
         if from_node not in destination.depends_on:
             destination.depends_on.append(from_node)
-        
+    
+    def build_indegree(self) -> dict[str , int]:#counts indegree for all the nodes
+        indegree = {}
+
+        for node_id in self.nodes: #initialize indegree for all nodes to zero
+            indegree[node_id] = 0
+
+        for node in self.nodes.values():
+            for dependency in node.depends_on:
+                indegree[node.id] += 1
+
+        return indegree
+    
+    def topological_sort(self) -> list[str]:
+        indegree = self.build_indegree()
+        queue: deque[str] = deque()
+        order = []
+
+        for node_id , degree in indegree.items():
+            if degree == 0: #if indegree is zero it does not depend on any output hence can be executed and add to the queue output , find all the nodes with indegree zero
+                queue.append(node_id)
+
+        while queue:
+            current = queue.popleft()#remove the next executable node
+            order.append(current)
+
+            for node in self.nodes.values():
+                if current in node.depends_on: #reduce the indegree for the nodes which depend on the node with zero indegrees as it executes
+                    indegree[node.id] -=1
+
+                    if indegree[node.id] == 0:#if indegree becomes zero add it to the result
+                        queue.append(node.id)
+
+        return order

@@ -60,3 +60,59 @@ def test_add_duplicate_edge():
     dag.add_edges("s1", "s2")
 
     assert node2.depends_on == ["s1"]
+
+def test_build_indegree():
+    dag = WorkflowDAG()
+
+    node1 = ToolCallNode(
+        id="s1",
+        tool="tool1"
+    )
+
+    node2 = ToolCallNode(
+        id="s2",
+        tool="tool2",
+        depends_on=["s1"]
+    )
+
+    node3 = ToolCallNode(
+        id="s3",
+        tool="tool3",
+        depends_on=["s1"]
+    )
+
+    dag.add_node(node1)
+    dag.add_node(node2)
+    dag.add_node(node3)
+
+    indegree = dag.build_indegree()
+
+    assert indegree == {
+        "s1": 0,
+        "s2": 1,
+        "s3": 1,
+    }
+
+def test_topological_sort():
+    dag = WorkflowDAG()
+
+    dag.add_node(ToolCallNode(
+        id="s1",
+        tool="tool1"
+    ))
+
+    dag.add_node(ToolCallNode(
+        id="s2",
+        tool="tool2",
+        depends_on=["s1"]
+    ))
+
+    dag.add_node(ToolCallNode(
+        id="s3",
+        tool="tool3",
+        depends_on=["s2"]
+    ))
+
+    order = dag.topological_sort()
+
+    assert order == ["s1", "s2", "s3"]
