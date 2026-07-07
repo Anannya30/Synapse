@@ -1,4 +1,4 @@
-from .dag_models import DAGNode
+from .dag_models import DAGNode, NodeStatus
 from collections import deque
 
 class WorkflowDAG:
@@ -59,4 +59,26 @@ class WorkflowDAG:
                     if indegree[node.id] == 0:#if indegree becomes zero add it to the result
                         queue.append(node.id)
 
+        if len(order) != len(self.nodes):
+            raise ValueError("Workflow contains a cycle")
+
         return order
+    
+    def get_executable_nodes(self) -> list[DAGNode]:
+        executable_nodes = []
+
+        for node in self.nodes.values():
+            if node.status != NodeStatus.PENDING:
+                continue
+
+            ready = True
+            for dependency_id in node.depends_on:
+                dependency = self.get_node(dependency_id)
+                if dependency.status != NodeStatus.SUCCEEDED:
+                    ready = False
+                    break
+
+            if ready:
+                executable_nodes.append(node)
+
+        return executable_nodes

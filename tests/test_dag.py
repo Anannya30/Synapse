@@ -1,5 +1,6 @@
 from packages.gateway_core.dag import WorkflowDAG
 from packages.gateway_core.dag_models import ToolCallNode
+from packages.gateway_core.dag_models import NodeStatus
 import pytest
 
 def test_add_node():
@@ -116,3 +117,71 @@ def test_topological_sort():
     order = dag.topological_sort()
 
     assert order == ["s1", "s2", "s3"]
+
+def test_topological_sort_cycle():
+    dag = WorkflowDAG()
+
+    dag.add_node(
+        ToolCallNode(
+            id="s1",
+            tool="tool1",
+            depends_on=["s2"]
+        )
+    )
+
+    dag.add_node(
+        ToolCallNode(
+            id="s2",
+            tool="tool2",
+            depends_on=["s1"]
+        )
+    )
+
+    with pytest.raises(ValueError):
+        dag.topological_sort()
+
+def test_get_executable_nodes_no_dependencies():
+    dag = WorkflowDAG()
+    node = ToolCallNode(
+        id="s1",
+        tool="tool1"
+    )
+
+    dag.add_node(node)
+    executable = dag.get_executable_nodes()
+    assert executable == [node]
+
+def test_get_executable_nodes_waits_for_dependencies():
+    dag = WorkflowDAG()
+    node1 = ToolCallNode(
+        id="s1",
+        tool="tool1"
+    )
+    node2 = ToolCallNode(
+        id="s2",
+        tool="tool2",
+        depends_on=["s1"]
+    )
+
+    dag.add_node(node1)
+    dag.add_node(node2)
+    executable = dag.get_executable_nodes()
+    assert executable == [node1]
+
+def test_get_executable_nodes_after_dependency_completed():
+    dag = WorkflowDAG()
+    node1 = ToolCallNode(
+        id="s1",
+        tool="tool1"
+    )
+    node2 = ToolCallNode(
+        id="s2",
+        tool="tool2",
+        depends_on=["s1"]
+    )
+
+    dag.add_node(node1)
+    dag.add_node(node2)
+    node1.status = NodeStatus.SUCCEEDED
+    executable = dag.get_executable_nodes()
+    assert executable == [node2]
