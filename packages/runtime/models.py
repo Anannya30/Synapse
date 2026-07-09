@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import uuid4
 from sqlalchemy import DateTime , String , ForeignKey , Integer , Text
 from sqlalchemy.dialects.postgresql import JSONB , UUID
@@ -40,18 +40,17 @@ class Workflow(Base):
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=datetime.utcnow,
+        default=lambda: datetime.now(timezone.utc),
     )
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=datetime.utcnow,
-        onupdate=datetime.utcnow
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
     )
 
-    completed_at : Mapped[datetime | None] = mapped_column(
+    completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
-        nulable=True,
     )
 
     steps: Mapped[list["WorkflowStep"]] = relationship(
@@ -67,12 +66,14 @@ class Workflow(Base):
 class WorkflowStep(Base):
     __tablename__ = "workflow_steps"
 
-    id : Mapped[UUID] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
         primary_key=True,
         default=uuid4,
     )
 
-    workflow_id : Mapped[UUID] = mapped_column(
+    workflow_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
         ForeignKey("workflows.id"),
         nullable=False,
     )
@@ -126,7 +127,7 @@ class WorkflowStep(Base):
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=datetime.utcnow,
+        default=lambda: datetime.now(timezone.utc),
     )
 
     workflow: Mapped["Workflow"] = relationship(
@@ -164,7 +165,7 @@ class WorkflowEvent(Base):
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=datetime.utcnow,
+        default=lambda: datetime.now(timezone.utc),
     )
 
     workflow: Mapped["Workflow"] = relationship(
