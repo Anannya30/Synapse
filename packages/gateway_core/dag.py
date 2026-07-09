@@ -1,5 +1,5 @@
-from .dag_models import DAGNode, NodeStatus
 from collections import deque
+from .dag_models import DAGNode, NodeStatus, ToolCallNode
 
 class WorkflowDAG:
     def __init__(self):
@@ -82,3 +82,20 @@ class WorkflowDAG:
                 executable_nodes.append(node)
 
         return executable_nodes
+    
+    def dag_to_json(self) -> dict:
+        return {
+            "nodes": [
+                node.model_dump() for node in self.nodes.values()
+            ]
+        }
+
+    @classmethod
+    def dag_from_json(cls , data:dict) -> "WorkflowDAG":
+        dag = cls()
+
+        for node_data in data["nodes"]:
+            node = ToolCallNode.model_validate(node_data)
+            dag.add_node(node)
+
+        return dag

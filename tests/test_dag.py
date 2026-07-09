@@ -185,3 +185,55 @@ def test_get_executable_nodes_after_dependency_completed():
     node1.status = NodeStatus.SUCCEEDED
     executable = dag.get_executable_nodes()
     assert executable == [node2]
+
+def test_dag_to_json():
+    dag = WorkflowDAG()
+    dag.add_node(
+        ToolCallNode(
+            id = "s1",
+            tool = "tool1"
+        )
+    )
+    data = dag.dag_to_json()
+
+    assert len(data["nodes"]) == 1
+    assert data["nodes"][0]["id"] == "s1"
+    assert data["nodes"][0]["tool"] == "tool1"
+
+def test_dag_from_json():
+    data = {
+        "nodes": [
+            {
+                "id": "s1",
+                "tool": "tool1",
+                "args": {},
+                "depends_on": [],
+                "status": "pending"
+            }
+        ]
+    }
+    dag = WorkflowDAG.dag_from_json(data)
+    node = dag.get_node("s1")
+
+    assert node.id == "s1"
+    assert node.tool == "tool1"
+
+def test_dag_serialization_roundtrip():
+    dag = WorkflowDAG()
+    dag.add_node(
+        ToolCallNode(
+            id="s1",
+            tool="tool1"
+        )
+    )
+    dag.add_node(
+        ToolCallNode(
+            id="s2",
+            tool="tool2",
+            depends_on=["s1"]
+        )
+    )
+
+    data = dag.dag_to_json()
+    restored = WorkflowDAG.dag_from_json(data)
+    assert restored.dag_to_json() == data
