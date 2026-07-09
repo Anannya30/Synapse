@@ -5,6 +5,8 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.18.5",
+    "asyncpg>=0.31.0",
     "chromadb>=1.5.9",
     "google-genai>=2.2.0",
     "jsonschema>=4.26.0",
@@ -14,6 +16,7 @@ dependencies = [
     "python-dotenv>=1.2.2",
     "pyyaml>=6.0.3",
     "sentence-transformers>=5.5.1",
+    "sqlalchemy>=2.0.51",
 ]
 
 [dependency-groups]
@@ -31,3 +34,4 @@ asyncio_mode = "strict"
 
 [tool.mypy]
 mypy_path = "."
+exclude = ["alembic/"]

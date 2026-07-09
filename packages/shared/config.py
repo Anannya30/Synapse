@@ -7,10 +7,10 @@ class Config(BaseSettings):
     GEMINI_MODEL: str = "gemini-2.5-flash"
     GEMINI_API_KEY: str
     LOG_LEVEL: str = "DEBUG"
-    POSTGRES_URL: str
+    DATABASE_URL: str
     REDIS_URL: str
 
-    @field_validator("GEMINI_API_KEY", "POSTGRES_URL", "REDIS_URL")
+    @field_validator("GEMINI_API_KEY", "DATABASE_URL", "REDIS_URL")
     @classmethod
     def must_not_be_empty(cls, v: str) -> str:
         if not v:
