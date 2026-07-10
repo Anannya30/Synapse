@@ -116,8 +116,9 @@ async def test_execute_step_success():
     assert result.output["branch"] == "feature/test"
 
     gateway.call_tool.assert_awaited_once_with(
-        tool_name = "github::create_branch",
-        arguments = {},
+        server_name="github",
+        tool="create_branch",
+        args={},
     )
 
 @pytest.mark.asyncio
@@ -137,3 +138,134 @@ async def test_execute_step_failure():
     assert result.success is False
     assert result.output is None
     assert result.error == "boom"
+
+@pytest.mark.asyncio
+async def test_mark_step_success(db_session):
+    repo = WorkflowRepository(db_session)
+    workflow = Workflow(plan = {} , dag = {})
+    workflow = await repo.create_workflow(workflow)
+
+    step = WorkflowStep( #creates a workflow + step
+        workflow_id = workflow.id,
+        step_id = "step1",
+        tool_name = "github::create_branch",
+        tool_args = {},
+    )
+    db_session.add(step)
+    await db_session.commit()
+    await db_session.refresh(step) #refetch from DB
+    await repo.mark_step_success(
+        step,
+        output = {"branch" : "feature/test"},
+    )
+    await db_session.refresh(step)#confirm status , output everything after refresh
+    assert step.status == "SUCCEEDED"
+    assert step.output == {"branch": "feature/test"}
+    assert step.completed_at is not None
+
+@pytest.mark.asyncio
+async def test_mark_step_failed_retries_before_max_attempts(db_session):
+    repo = WorkflowRepository(db_session)
+
+    workflow = Workflow(plan={}, dag={})
+    workflow = await repo.create_workflow(workflow)
+
+    step = WorkflowStep(
+        workflow_id=workflow.id,
+        step_id="step1",
+        tool_name="github::create_branch",
+        tool_args={},
+        max_attempts=3, #defines a step with max attempts 3 
+    )
+    db_session.add(step)
+    await db_session.commit()
+    await db_session.refresh(step)
+
+    await repo.mark_step_failed(step, error="boom") #deliberately fails the test
+
+    await db_session.refresh(step)
+
+    assert step.attempt_count == 1#checks if the attempted count is 1 and status is PENDING not FAILED
+    assert step.error == "boom"
+    assert step.status == "PENDING"
+
+@pytest.mark.asyncio
+async def test_mark_step_failed_permanently_after_max_attempts(db_session):
+    repo = WorkflowRepository(db_session)
+
+    workflow = Workflow(plan={}, dag={})
+    workflow = await repo.create_workflow(workflow)
+
+    step = WorkflowStep(
+        workflow_id=workflow.id,
+        step_id="step1",
+        tool_name="github::create_branch",
+        tool_args={},
+        max_attempts=2, #create a step in workflow with max attempst 2 
+    )
+    db_session.add(step)
+    await db_session.commit()
+    await db_session.refresh(step)
+
+    await repo.mark_step_failed(step, error="fail 1") #first fail
+    await db_session.refresh(step)
+    assert step.status == "PENDING"
+    assert step.attempt_count == 1
+
+    await repo.mark_step_failed(step, error="fail 2")#2nd fail
+    await db_session.refresh(step)
+
+    assert step.attempt_count == 2 #makes sure the status FAILED after failing max attempts of times
+    assert step.status == "FAILED"
+    assert step.error == "fail 2"
+    assert step.completed_at is not None
+
+@pytest.mark.asyncio
+async def test_append_event(db_session):
+    repo = WorkflowRepository(db_session)
+
+    workflow = Workflow(plan={}, dag={})
+    workflow = await repo.create_workflow(workflow)
+
+    event = await repo.append_event(
+        workflow_id=workflow.id,
+        event_type="STEP_STARTED",
+        payload={"step_id": "step1"},
+        step_id="step1",
+    )
+
+    assert event.id is not None
+    assert event.workflow_id == workflow.id
+    assert event.event_type == "STEP_STARTED"
+    assert event.payload == {"step_id": "step1"}
+    assert event.step_id == "step1"
+
+@pytest.mark.asyncio
+async def test_update_workflow_status_completed_sets_timestamp(db_session):
+    repo = WorkflowRepository(db_session)
+
+    workflow = Workflow(plan={}, dag={})
+    workflow = await repo.create_workflow(workflow)
+
+    assert workflow.completed_at is None
+
+    await repo.update_workflow_status(workflow, "COMPLETED")
+
+    await db_session.refresh(workflow)
+
+    assert workflow.status == "COMPLETED"
+    assert workflow.completed_at is not None
+
+@pytest.mark.asyncio
+async def test_update_workflow_status_running_no_timestamp(db_session):
+    repo = WorkflowRepository(db_session)
+
+    workflow = Workflow(plan={}, dag={})
+    workflow = await repo.create_workflow(workflow)
+
+    await repo.update_workflow_status(workflow, "RUNNING")
+
+    await db_session.refresh(workflow)
+
+    assert workflow.status == "RUNNING"
+    assert workflow.completed_at is None

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from packages.runtime.models import Workflow , WorkflowStep
+from packages.runtime.models import Workflow , WorkflowStep , WorkflowEvent
 from packages.gateway_core.dag import WorkflowDAG
 
 class WorkflowRepository: #handles all database operations for workflow execution
@@ -94,3 +94,37 @@ class WorkflowRepository: #handles all database operations for workflow executio
 
         await self.session.commit()
         return steps
+    
+    async def mark_step_success(self , step: WorkflowStep , output : dict | None):
+        step.status = "SUCCEEDED"
+        step.output = output
+        step.completed_at = datetime.now(timezone.utc)
+
+        await self.session.commit()
+
+    async def mark_step_failed(self , step: WorkflowStep , error : str):
+        step.attempt_count +=1
+        step.error = error
+        if step.attempt_count >= step.max_attempts:
+            step.status = "FAILED"
+            step.completed_at = datetime.now(timezone.utc)
+        else:
+            step.status = "PENDING"
+        await self.session.commit()
+
+    async def append_event(self , workflow_id , event_type , payload , step_id = None):
+        event = WorkflowEvent(
+            workflow_id = workflow_id,
+            step_id = step_id,
+            event_type = event_type,
+            payload = payload,
+        )
+        self.session.add(event)
+        await self.session.commit()
+        return event
+    
+    async def update_workflow_status(self , workflow : Workflow , status : str):
+        workflow.status = status
+        if status == "COMPLETED":
+            workflow.completed_at = datetime.now(timezone.utc)
+        await self.session.commit()
