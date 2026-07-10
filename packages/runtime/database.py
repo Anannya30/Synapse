@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import (AsyncSession , async_sessionmaker , create_a
 from sqlalchemy.orm import DeclarativeBase
 from packages.shared.config import config
 
+
 class Base(DeclarativeBase): #base class for all orm models , every model inherits from this class
     pass
 

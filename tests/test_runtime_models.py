@@ -1,6 +1,8 @@
 import pytest
 from packages.runtime.models import Workflow , WorkflowStep , WorkflowEvent
 from packages.runtime.repository import WorkflowRepository
+from packages.gateway_core.dag import WorkflowDAG
+from packages.gateway_core.dag_models import ToolCallNode
 
 def test_create_workflow():
     workflow = Workflow(
@@ -61,3 +63,33 @@ async def test_repository_get_workflow(db_session):
     fetched = await repo.get_workflow(created.id)
     assert fetched is not None
     assert fetched.id == created.id
+
+@pytest.mark.asyncio
+async def test_create_workflow_steps(db_session):
+    repo = WorkflowRepository(db_session)
+    workflow = Workflow(
+        plan = {},
+        dag = {},
+    )
+    workflow = await repo.create_workflow(workflow)
+    dag = WorkflowDAG()
+    dag.add_node(
+        ToolCallNode(
+            id = "step1",
+            tool = "github::create_branch",
+            args = {},
+        )
+    )
+    dag.add_node(
+        ToolCallNode(
+            id = "step2",
+            tool="jira::create_ticket",
+            args={},
+        )
+    )
+    steps = await repo.create_workflow_steps(
+        workflow.id,
+        dag,
+    )
+    assert len(steps) == 2
+    assert steps[0].status == "PENDING"
