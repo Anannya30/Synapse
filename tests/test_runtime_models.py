@@ -4,8 +4,9 @@ from packages.runtime.repository import WorkflowRepository
 from packages.gateway_core.dag import WorkflowDAG
 from packages.gateway_core.dag_models import ToolCallNode
 from uuid import uuid4
-from packages.runtime.executor import StepExecutor
+from packages.runtime.executor import StepExecutor , StepExecutionResult
 from unittest.mock import AsyncMock
+from packages.runtime.worker import WorkflowWorker
 
 def test_create_workflow():
     workflow = Workflow(
@@ -269,3 +270,78 @@ async def test_update_workflow_status_running_no_timestamp(db_session):
 
     assert workflow.status == "RUNNING"
     assert workflow.completed_at is None
+
+@pytest.mark.asyncio
+async def test_process_step_success_calls_mark_step_success():
+    repository = AsyncMock()
+    executor = AsyncMock()
+
+    executor.execute_step.return_value = StepExecutionResult(
+        success = True,
+        output = {"branch": "feature/test"},
+    )
+    worker = WorkflowWorker(repository , executor)
+    step = WorkflowStep(
+        step_id = "step1",
+        tool_name = "github :: create_branch",
+        tool_args = {}
+    )
+    await worker.process_step(step)
+    executor.execute_step.assert_awaited_once_with(step)
+    repository.mark_step_success.assert_awaited_once_with(
+        step , {"branch" : "feature/test"}
+    )
+    repository.mark_step_failed.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_process_step_failure_calls_mark_step_failed():
+    repository = AsyncMock()
+    executor = AsyncMock()
+
+    executor.execute_step.return_value = StepExecutionResult(
+        success = False,
+        error = "boom",
+    )
+    worker = WorkflowWorker(repository , executor)
+    step = WorkflowStep(
+        step_id="step1",
+        tool_name="jira::create_ticket",
+        tool_args={},
+    )
+    await worker.process_step(step)
+    executor.execute_step.assert_awaited_once_with(step)
+    repository.mark_step_failed.assert_awaited_once_with(step , "boom")
+    repository.mark_step_success.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_process_workflow_returns_false_when_no_ready_steps():
+    repository = AsyncMock()
+    executor = AsyncMock()
+    repository.claim_ready_steps.return_value=[]
+    worker = WorkflowWorker(repository , executor)
+    workflow = Workflow(plan = {} , dag={})
+    result = await worker.process_workflow(workflow)
+
+    assert result is False
+    executor.execute_step.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_process_workflow_processes_all_claimed_steps_concurrently():
+    repository = AsyncMock()
+    executor = AsyncMock()
+
+    step_a = WorkflowStep(step_id="stepA", tool_name="github::create_branch", tool_args={})
+    step_b = WorkflowStep(step_id="stepB", tool_name="jira::create_ticket", tool_args={})
+
+    repository.claim_ready_steps.return_value = [step_a, step_b]
+    executor.execute_step.return_value = StepExecutionResult(
+        success=True,
+        output={},
+    )
+    worker = WorkflowWorker(repository, executor)
+    workflow = Workflow(plan={}, dag={})
+    result = await worker.process_workflow(workflow)
+
+    assert result is True
+    assert executor.execute_step.await_count == 2
+    assert repository.mark_step_success.await_count == 2
