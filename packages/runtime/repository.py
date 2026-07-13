@@ -1,8 +1,9 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone , timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from packages.runtime.models import Workflow , WorkflowStep , WorkflowEvent
 from packages.gateway_core.dag import WorkflowDAG
+
 
 class WorkflowRepository: #handles all database operations for workflow execution
     def __init__(self , session: AsyncSession):
@@ -128,3 +129,41 @@ class WorkflowRepository: #handles all database operations for workflow executio
         if status == "COMPLETED":
             workflow.completed_at = datetime.now(timezone.utc)
         await self.session.commit()
+
+    async def maybe_complete_workflow(self , workflow:Workflow)->bool : #returns true if workflow transitioned into terminal state
+        result = await self.session.execute( #get the status of every step in a workflow 
+            select(WorkflowStep.status).where(
+                WorkflowStep.workflow_id == workflow.id
+            )
+        )
+        statuses = list(result.scalars())
+        if not statuses:
+            return False
+        if all(status == "SUCCEEDED" for status in statuses): #if all succeed return true(workflow ended) and workflow->completed
+            await self.update_workflow_status(
+                workflow,
+                "COMPLETED",
+            )
+            return True
+        if any(status == "FAILED" for status in statuses):#if any one is failed return true(workflow ended) false workflow->failed
+            await self.update_workflow_status(
+                workflow,
+                "FAILED",
+            )
+            return True
+        return False #none of the conditions match meaning workflow is still going not complete return false 
+    
+    async def reset_stale_claims(self , timeout_minutes :int = 10):
+        cutoff = datetime.now(timezone.utc) - timedelta(minutes = timeout_minutes) #any step started before 10 minutes
+        result = await self.session.execute(#any step which is stuck at running for more than 10 minutes is a stale step
+            select(WorkflowStep).where(
+                WorkflowStep.status == "RUNNING",
+                WorkflowStep.claimed_at < cutoff,
+            )
+        )
+        steps = list(result.scalars())
+        for step in steps:
+            step.status = "PENDING" #reset it back to pending 
+            step.claimed_at = None
+        await self.session.commit()
+        return len(steps)

@@ -2,6 +2,7 @@ from packages.runtime.repository import WorkflowRepository
 from packages.runtime.executor import StepExecutor
 from packages.runtime.models import WorkflowStep , Workflow
 import asyncio
+import time
 
 class WorkflowWorker:
     def __init__(self , repository : WorkflowRepository , executor : StepExecutor):
@@ -27,4 +28,22 @@ class WorkflowWorker:
             ]
         )
         return bool(steps)
+    
+    async def burst_execute(self , timeout_seconds:int = 180):
+        deadline = time.monotonic() + timeout_seconds
+        await self.repository.reset_stale_claims()#cleaning up all the stale steps in previous worker run
+        while time.monotonic()<deadline:
+            workflows = await self.repository.get_active_workflows()
+            if not workflows:
+                break
+            work_done=False
+            for workflow in workflows:
+                processed = await self.process_workflow(workflow)#for each active workflow try to process it 
+                if processed:
+                    work_done=True
+                await self.repository.maybe_complete_workflow(workflow)#check if the workflow is complete 
+            if not work_done:
+                    break
+            
+                
         

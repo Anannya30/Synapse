@@ -345,3 +345,33 @@ async def test_process_workflow_processes_all_claimed_steps_concurrently():
     assert result is True
     assert executor.execute_step.await_count == 2
     assert repository.mark_step_success.await_count == 2
+
+@pytest.mark.asyncio
+async def test_burst_execute_exits_immediately_when_no_active_workflows():
+    repository = AsyncMock()
+    executor = AsyncMock()
+
+    repository.get_active_workflows.return_value = [] #zero active workflows hence when called  burst_execute immediate break 
+
+    worker = WorkflowWorker(repository, executor)
+
+    await worker.burst_execute(timeout_seconds=5)
+
+    repository.get_active_workflows.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_burst_execute_processes_active_workflow_once_then_stops():
+    repository = AsyncMock()
+    executor = AsyncMock()
+
+    workflow = Workflow(plan={}, dag={})
+
+    repository.get_active_workflows.return_value = [workflow] #this time one active workflow
+
+    worker = WorkflowWorker(repository, executor)
+    worker.process_workflow = AsyncMock(return_value=False)
+
+    await worker.burst_execute(timeout_seconds=5)
+
+    worker.process_workflow.assert_awaited_once_with(workflow)
