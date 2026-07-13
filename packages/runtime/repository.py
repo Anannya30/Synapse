@@ -67,7 +67,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
         steps = result.scalars()
         for step in steps:
             node = dag.get_node(step.step_id)
-            node.status = step.status
+            node.status = step.status.lower()
 
     async def claim_ready_steps(self , workflow : Workflow) -> list[WorkflowStep]:
         dag = await self.load_workflow_dag(workflow) #converting the workflow into dag
@@ -85,9 +85,9 @@ class WorkflowRepository: #handles all database operations for workflow executio
                 ),
                 WorkflowStep.status == "PENDING",
             )
-            .with_for_updates(skip_locked=True)#puts a lock on the rows selected so no other workflow can use it untill tis finishes , if locked by some other workflow do not return
+            .with_for_update(skip_locked=True)#puts a lock on the rows selected so no other workflow can use it untill tis finishes , if locked by some other workflow do not return
         )
-        result = await self.session.executed(stmt) #writes a query to postgres and gets a response back 
+        result = await self.session.execute(stmt) #writes a query to postgres and gets a response back 
         steps = list(result.scalars())
         for step in steps:
             step.status = "RUNNING"

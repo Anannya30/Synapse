@@ -30,7 +30,11 @@ class MCPSessionManager:
             self._stdio_ctx = stdio_client(params)
             reader, writer = await self._stdio_ctx.__aenter__()
 
-            session = ClientSession(reader, writer)
+            # ClientSession must be entered as an async context manager: its
+            # __aenter__ starts the background _receive_loop that reads server
+            # responses. Without it, initialize()/call_tool() hang forever.
+            self._session_ctx = ClientSession(reader, writer)
+            session = await self._session_ctx.__aenter__()
             await session.initialize()
 
             self.session = session #storing the session
@@ -49,9 +53,10 @@ class MCPSessionManager:
 
     async def close(self):
         async with self._lock:
-            if self.session:
-                await self.session.close()
-                self.session = None
+            if getattr(self, "_session_ctx", None) is not None:
+                await self._session_ctx.__aexit__(None, None, None)
+                self._session_ctx = None
+            self.session = None
 
             if getattr(self, "_stdio_ctx", None) is not None:
                 await self._stdio_ctx.__aexit__(None, None, None)

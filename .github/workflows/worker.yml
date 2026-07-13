@@ -20,6 +20,7 @@ jobs:
       - name: Run Worker
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
         run: |
           uv run python -m packages.runtime --burst --timeout 180

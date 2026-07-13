@@ -30,7 +30,7 @@ def main():
         type=int,
         default=180,
     )
-    args = parser.aprse_args()
+    args = parser.parse_args()
     if args.burst:
         asyncio.run(run_burst(args.timeout))
 
