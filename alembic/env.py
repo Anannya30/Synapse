@@ -1,21 +1,18 @@
-from logging.config import fileConfig
-from sqlalchemy import pool
-from alembic import context
-from packages.runtime.database import Base
-from packages.runtime import models  # noqa: F401
-from packages.shared.config import config as app_config
-import asyncio                                             
-from sqlalchemy.engine import Connection                    
-from sqlalchemy.ext.asyncio import async_engine_from_config 
+from dotenv import load_dotenv
+load_dotenv(override=True)
 
+from logging.config import fileConfig  # noqa: E402
+from sqlalchemy import pool  # noqa: E402
+from alembic import context  # noqa: E402
+from packages.runtime.database import Base  # noqa: E402
+from packages.runtime import models  # noqa: E402,F401
+import asyncio  # noqa: E402
+from sqlalchemy.engine import Connection  # noqa: E402
+from sqlalchemy.ext.asyncio import async_engine_from_config  # noqa: E402
+import os  # noqa: E402
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
-config.set_main_option(
-    "sqlalchemy.url",
-    app_config.DATABASE_URL.replace("%", "%%"),
-)
-
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
@@ -32,10 +29,14 @@ target_metadata = Base.metadata
 # my_important_option = config.get_main_option("my_important_option")
 # ... etc.
 
-def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
-    with context.begin_transaction():
-        context.run_migrations()
+# Build sync URL for Alembic from DATABASE_URL env var
+def get_url():
+    url = os.getenv("DATABASE_URL", "")
+    if url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    # asyncpg uses 'ssl', not 'sslmode'
+    url = url.replace("sslmode=require", "ssl=require")
+    return url
 
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
@@ -49,22 +50,31 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
+    url = get_url()  
     context.configure(
         url=url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
+    with context.begin_transaction():
+        context.run_migrations()
 
+def do_run_migrations(connection: Connection) -> None:
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata
+    )
     with context.begin_transaction():
         context.run_migrations()
 
 
 async def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
+    configuration = config.get_section(config.config_ini_section, {})
+    configuration["sqlalchemy.url"] = get_url() 
     connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
+        configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )

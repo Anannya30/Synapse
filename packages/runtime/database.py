@@ -1,8 +1,7 @@
 import json
-
+import os 
 from sqlalchemy.ext.asyncio import (AsyncSession , async_sessionmaker , create_async_engine)
 from sqlalchemy.orm import DeclarativeBase
-from packages.shared.config import config
 
 
 class Base(DeclarativeBase): #base class for all orm models , every model inherits from this class
@@ -18,8 +17,13 @@ def _json_default(obj): #tool results (e.g. mcp CallToolResult) are pydantic obj
 def _json_serializer(obj):
     return json.dumps(obj, default=_json_default)
 
+url = os.getenv("DATABASE_URL", "").replace(
+    "postgresql://", "postgresql+asyncpg://"
+).replace(
+    "sslmode=require", "ssl=require"
+)
 engine = create_async_engine(
-    config.DATABASE_URL,
+    url,
     echo = False,
     json_serializer=_json_serializer,
 )
