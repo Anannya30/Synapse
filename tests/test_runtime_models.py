@@ -7,6 +7,7 @@ from uuid import uuid4
 from packages.runtime.executor import StepExecutor , StepExecutionResult
 from unittest.mock import AsyncMock
 from packages.runtime.worker import WorkflowWorker
+from packages.runtime.errors import ErrorType
 
 def test_create_workflow():
     workflow = Workflow(
@@ -375,3 +376,14 @@ async def test_burst_execute_processes_active_workflow_once_then_stops():
     await worker.burst_execute(timeout_seconds=5)
 
     worker.process_workflow.assert_awaited_once_with(workflow)
+
+def test_step_execution_result_error_type():
+    result = StepExecutionResult(
+        success=False,
+        error="Connection timeout",
+        error_type=ErrorType.TRANSIENT,
+    )
+
+    assert result.success is False
+    assert result.error == "Connection timeout"
+    assert result.error_type == ErrorType.TRANSIENT

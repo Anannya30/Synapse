@@ -17,6 +17,23 @@ class Config(BaseSettings):
             raise ValueError("must not be empty")
         return v
 
+    @property
+    def async_database_url(self) -> str:
+        """
+        Returns DATABASE_URL corrected for use with SQLAlchemy's
+        async engine (asyncpg driver) and Neon's SSL requirement.
+
+        Neon issues URLs as: postgresql://...?sslmode=require
+        asyncpg needs:       postgresql+asyncpg://...?ssl=require
+        """
+        url = self.DATABASE_URL
+        if url.startswith("postgresql://"):
+            url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+        elif url.startswith("postgres://"):
+            url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+        url = url.replace("sslmode=require", "ssl=require")
+        return url
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",

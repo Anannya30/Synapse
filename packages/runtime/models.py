@@ -2,9 +2,8 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from sqlalchemy import DateTime , String , ForeignKey , Integer , Text
 from sqlalchemy.dialects.postgresql import JSONB , UUID
-from sqlalchemy.orm import Mapped , mapped_column
+from sqlalchemy.orm import Mapped , mapped_column , relationship
 from packages.runtime.database import Base
-from sqlalchemy.orm import relationship
 from sqlalchemy import BigInteger
 
 class Workflow(Base):
@@ -132,6 +131,16 @@ class WorkflowStep(Base):
 
     workflow: Mapped["Workflow"] = relationship(
         back_populates="steps"
+    )
+
+    retry_after: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    error_type: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
     )
 
 class WorkflowEvent(Base):

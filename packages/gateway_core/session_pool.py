@@ -94,6 +94,11 @@ class MCPSessionPool:
         async with self._lock:
             self.state = SessionState.IN_USE
             logger.info("[%s] IN_USE", self.config.name)
+            if self._session is None:
+                raise RuntimeError(
+                    f"[{self.config.name}] Session became unavailable while acquiring "
+                    "(closed or reset concurrently)"
+                )
             return self._session
       
 

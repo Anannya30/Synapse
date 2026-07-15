@@ -2,7 +2,7 @@ from datetime import datetime, timezone , timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from packages.runtime.models import Workflow , WorkflowStep , WorkflowEvent
-from packages.gateway_core.dag import WorkflowDAG
+from packages.gateway_core.dag import WorkflowDAG , NodeStatus
 
 
 class WorkflowRepository: #handles all database operations for workflow execution
@@ -67,7 +67,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
         steps = result.scalars()
         for step in steps:
             node = dag.get_node(step.step_id)
-            node.status = step.status.lower()
+            node.status = NodeStatus(step.status.lower())
 
     async def claim_ready_steps(self , workflow : Workflow) -> list[WorkflowStep]:
         dag = await self.load_workflow_dag(workflow) #converting the workflow into dag

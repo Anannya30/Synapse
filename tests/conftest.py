@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession , async_sessionmaker , create_as
 @pytest_asyncio.fixture
 async def db_session():
     test_engine = create_async_engine(
-        config.DATABASE_URL,
+        config.async_database_url,
         echo=False,
         poolclass=NullPool,
     )

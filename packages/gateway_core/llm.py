@@ -13,5 +13,7 @@ class LLMClient:
 
     def generate(self, prompt :str) ->str:
         response = self.client.models.generate_content(model = self.model , contents = prompt)
+        if response.text is None:
+            raise ValueError("Gemini returned no text in response (possibly blocked or empty)")
 
         return response.text

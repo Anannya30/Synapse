@@ -9,7 +9,8 @@ from packages.runtime import models  # noqa: E402,F401
 import asyncio  # noqa: E402
 from sqlalchemy.engine import Connection  # noqa: E402
 from sqlalchemy.ext.asyncio import async_engine_from_config  # noqa: E402
-import os  # noqa: E402
+from packages.shared.config import config as app_config #noqa: E402
+
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
@@ -31,12 +32,7 @@ target_metadata = Base.metadata
 
 # Build sync URL for Alembic from DATABASE_URL env var
 def get_url():
-    url = os.getenv("DATABASE_URL", "")
-    if url.startswith("postgresql://"):
-        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    # asyncpg uses 'ssl', not 'sslmode'
-    url = url.replace("sslmode=require", "ssl=require")
-    return url
+    return app_config.async_database_url
 
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
