@@ -1,6 +1,7 @@
 from packages.runtime.repository import WorkflowRepository 
 from packages.runtime.executor import StepExecutor
 from packages.runtime.models import WorkflowStep , Workflow
+from packages.runtime.errors import ErrorType
 import asyncio
 import time
 
@@ -15,7 +16,7 @@ class WorkflowWorker:
         if result.success:
             await self.repository.mark_step_success(step , result.output)
         else:
-            await self.repository.mark_step_failed(step , result.error or "Unkown error")
+            await self.repository.mark_step_failed(step , result.error or "Unkown error" , result.error_type or ErrorType.UNKNOWN,)
         
     async def process_workflow(self , workflow:Workflow):
         steps = await self.repository.claim_ready_steps(workflow) 

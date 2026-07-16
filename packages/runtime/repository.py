@@ -3,6 +3,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from packages.runtime.models import Workflow , WorkflowStep , WorkflowEvent
 from packages.gateway_core.dag import WorkflowDAG , NodeStatus
+from packages.runtime.errors import ErrorType 
+from sqlalchemy import or_
 
 
 class WorkflowRepository: #handles all database operations for workflow execution
@@ -84,6 +86,10 @@ class WorkflowRepository: #handles all database operations for workflow executio
                     [node.id for node in ready_nodes]#nodes which belong to the workflow are executable but bit executed yet
                 ),
                 WorkflowStep.status == "PENDING",
+                or_(
+                    WorkflowStep.retry_after.is_(None),
+                    WorkflowStep.retry_after <= datetime.now(timezone.utc),
+                ),
             )
             .with_for_update(skip_locked=True)#puts a lock on the rows selected so no other workflow can use it untill tis finishes , if locked by some other workflow do not return
         )
@@ -100,17 +106,27 @@ class WorkflowRepository: #handles all database operations for workflow executio
         step.status = "SUCCEEDED"
         step.output = output
         step.completed_at = datetime.now(timezone.utc)
+        step.retry_after = None
+        step.error_type = None
+        step.claimed_at = None
 
         await self.session.commit()
 
-    async def mark_step_failed(self , step: WorkflowStep , error : str):
+    async def mark_step_failed(self , step: WorkflowStep , error : str , error_type: ErrorType,):
         step.attempt_count +=1
         step.error = error
+        step.error_type = error_type.value
         if step.attempt_count >= step.max_attempts:
             step.status = "FAILED"
             step.completed_at = datetime.now(timezone.utc)
+            step.retry_after = None
+            step.claimed_at = None  
         else:
             step.status = "PENDING"
+            step.claimed_at = None
+            step.retry_after = (
+                datetime.now(timezone.utc)+ timedelta(seconds=min(300, (2 ** step.attempt_count) * 10))
+            )
         await self.session.commit()
 
     async def append_event(self , workflow_id , event_type , payload , step_id = None):

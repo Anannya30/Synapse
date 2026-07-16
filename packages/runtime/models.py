@@ -180,3 +180,40 @@ class WorkflowEvent(Base):
     workflow: Mapped["Workflow"] = relationship(
         back_populates="events"
     )
+
+class DeadLetterStep(Base):
+    __tablename__ = "dead_letter_steps"
+
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+    )
+    
+    original_step_id : Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=False,
+    )
+
+    workflow_id : Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=False,
+    )
+
+    tool_name : Mapped[str | None] = mapped_column(
+        String(200)
+    )
+
+    final_error: Mapped[str | None] = mapped_column(
+        Text
+    )
+
+    all_attempts:Mapped[dict] = mapped_column(
+        JSONB,
+        default=dict,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda:datetime.now(timezone.utc),
+    )

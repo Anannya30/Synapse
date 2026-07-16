@@ -1,5 +1,5 @@
 import pytest
-from packages.runtime.models import Workflow , WorkflowStep , WorkflowEvent
+from packages.runtime.models import Workflow , WorkflowStep , WorkflowEvent , DeadLetterStep
 from packages.runtime.repository import WorkflowRepository
 from packages.gateway_core.dag import WorkflowDAG
 from packages.gateway_core.dag_models import ToolCallNode
@@ -8,6 +8,7 @@ from packages.runtime.executor import StepExecutor , StepExecutionResult
 from unittest.mock import AsyncMock
 from packages.runtime.worker import WorkflowWorker
 from packages.runtime.errors import ErrorType
+from datetime import datetime, timezone 
 
 def test_create_workflow():
     workflow = Workflow(
@@ -183,12 +184,12 @@ async def test_mark_step_failed_retries_before_max_attempts(db_session):
     await db_session.commit()
     await db_session.refresh(step)
 
-    await repo.mark_step_failed(step, error="boom") #deliberately fails the test
+    await repo.mark_step_failed(step, error="fail 1" , error_type=ErrorType.TRANSIENT) #deliberately fails the test
 
     await db_session.refresh(step)
 
     assert step.attempt_count == 1#checks if the attempted count is 1 and status is PENDING not FAILED
-    assert step.error == "boom"
+    assert step.error == "fail 1"
     assert step.status == "PENDING"
 
 @pytest.mark.asyncio
@@ -209,12 +210,12 @@ async def test_mark_step_failed_permanently_after_max_attempts(db_session):
     await db_session.commit()
     await db_session.refresh(step)
 
-    await repo.mark_step_failed(step, error="fail 1") #first fail
+    await repo.mark_step_failed(step, error="fail 1" , error_type=ErrorType.TRANSIENT) #first fail
     await db_session.refresh(step)
     assert step.status == "PENDING"
     assert step.attempt_count == 1
 
-    await repo.mark_step_failed(step, error="fail 2")#2nd fail
+    await repo.mark_step_failed(step, error="fail 2" , error_type=ErrorType.TRANSIENT)#2nd fail
     await db_session.refresh(step)
 
     assert step.attempt_count == 2 #makes sure the status FAILED after failing max attempts of times
@@ -302,6 +303,7 @@ async def test_process_step_failure_calls_mark_step_failed():
     executor.execute_step.return_value = StepExecutionResult(
         success = False,
         error = "boom",
+        error_type=ErrorType.UNKNOWN
     )
     worker = WorkflowWorker(repository , executor)
     step = WorkflowStep(
@@ -311,7 +313,7 @@ async def test_process_step_failure_calls_mark_step_failed():
     )
     await worker.process_step(step)
     executor.execute_step.assert_awaited_once_with(step)
-    repository.mark_step_failed.assert_awaited_once_with(step , "boom")
+    repository.mark_step_failed.assert_awaited_once_with(step , "boom" , ErrorType.UNKNOWN)
     repository.mark_step_success.assert_not_awaited()
 
 @pytest.mark.asyncio
@@ -387,3 +389,77 @@ def test_step_execution_result_error_type():
     assert result.success is False
     assert result.error == "Connection timeout"
     assert result.error_type == ErrorType.TRANSIENT
+
+@pytest.mark.asyncio
+async def test_mark_step_failed_sets_retry_information(db_session):
+    repo = WorkflowRepository(db_session)
+    workflow = Workflow(plan={}, dag={})
+    workflow = await repo.create_workflow(workflow)
+    step = WorkflowStep(
+        workflow_id=workflow.id,
+        step_id="step1",
+        tool_name="github::create_branch",
+        tool_args={},
+        max_attempts=3,
+    )
+
+    db_session.add(step)
+    await db_session.commit()
+    await db_session.refresh(step)
+    await repo.mark_step_failed(
+        step,
+        error="connection timeout",
+        error_type=ErrorType.TRANSIENT,
+    )
+    await db_session.refresh(step)
+
+    assert step.attempt_count == 1
+    assert step.status == "PENDING"
+    assert step.error == "connection timeout"
+    assert step.error_type == "TRANSIENT"
+    assert step.retry_after is not None
+    assert step.claimed_at is None
+
+@pytest.mark.asyncio
+async def test_mark_step_success_clears_retry_information(db_session):
+    repo = WorkflowRepository(db_session)
+    workflow = Workflow(plan={}, dag={})
+    workflow = await repo.create_workflow(workflow)
+    step = WorkflowStep(
+        workflow_id=workflow.id,
+        step_id="step1",
+        tool_name="github::create_branch",
+        tool_args={},
+        retry_after=datetime.now(tz=timezone.utc),
+        error_type="TRANSIENT",
+        claimed_at=datetime.now(tz=timezone.utc),
+    )
+    db_session.add(step)
+    await db_session.commit()
+    await db_session.refresh(step)
+
+    await repo.mark_step_success(
+        step,
+        output={"branch": "feature/test"},
+    )
+    await db_session.refresh(step)
+
+    assert step.status == "SUCCEEDED"
+    assert step.retry_after is None
+    assert step.error_type is None
+    assert step.claimed_at is None
+@pytest.mark.asyncio
+async def test_dead_letter_step_defaults(db_session):
+    dead_step = DeadLetterStep(
+        original_step_id = uuid4(),
+        workflow_id=uuid4(),
+        tool_name="github::create_branch",
+        final_error="tool not found"
+    )
+    db_session.add(dead_step)
+    await db_session.commit()
+    await db_session.refresh(dead_step)
+    assert dead_step.tool_name == "github::create_branch"
+    assert dead_step.final_error == "tool not found"
+    assert dead_step.all_attempts == {}
+    assert dead_step.created_at is not None
