@@ -647,3 +647,118 @@ async def test_claim_ready_steps_dependency_and_retry(db_session):
     assert claimed[0].step_id == "B"
     assert claimed[0].status == "RUNNING"
     assert claimed[0].claimed_at is not None
+
+@pytest.mark.asyncio
+async def test_process_step_logs_started_event():
+    repository = AsyncMock()
+    executor = AsyncMock()
+    executor.execute_step.return_value = StepExecutionResult(
+        success=True,
+        output={},
+    )
+    worker = WorkflowWorker(repository, executor)
+    step = WorkflowStep(
+        workflow_id=uuid4(),
+        step_id="step1",
+        tool_name="github::create_branch",
+        tool_args={},
+    )
+    await worker.process_step(step)
+    repository.append_event.assert_any_await(
+        workflow_id=step.workflow_id,
+        step_id="step1",
+        event_type="STEP_STARTED",
+        payload={
+            "tool": "github::create_branch",
+        },
+    )
+
+@pytest.mark.asyncio
+async def test_process_step_logs_success_event():
+    repository = AsyncMock()
+    executor = AsyncMock()
+
+    executor.execute_step.return_value = StepExecutionResult(
+        success=True,
+        output={"branch": "feature/login"},
+    )
+
+    worker = WorkflowWorker(repository, executor)
+
+    step = WorkflowStep(
+        workflow_id=uuid4(),
+        step_id="step1",
+        tool_name="github::create_branch",
+        tool_args={},
+    )
+
+    await worker.process_step(step)
+
+    repository.append_event.assert_any_await(
+        workflow_id=step.workflow_id,
+        step_id="step1",
+        event_type="STEP_SUCCEEDED",
+        payload={
+            "output": {"branch": "feature/login"},
+        },
+    )
+
+@pytest.mark.asyncio
+async def test_process_step_logs_failed_event():
+    repository = AsyncMock()
+    executor = AsyncMock()
+    executor.execute_step.return_value = StepExecutionResult(
+        success=False,
+        error="network timeout",
+        error_type=ErrorType.TRANSIENT,
+    )
+    worker = WorkflowWorker(repository, executor)
+    step = WorkflowStep(
+        workflow_id=uuid4(),
+        step_id="step1",
+        tool_name="github::create_branch",
+        tool_args={},
+    )
+    await worker.process_step(step)
+    repository.append_event.assert_any_await(
+        workflow_id=step.workflow_id,
+        step_id="step1",
+        event_type="STEP_FAILED",
+        payload={
+            "error": "network timeout",
+            "error_type": "TRANSIENT",
+        },
+    )
+
+@pytest.mark.asyncio
+async def test_process_step_logs_retry_scheduled_event():
+    repository = AsyncMock()
+    executor = AsyncMock()
+    executor.execute_step.return_value = StepExecutionResult(
+        success=False,
+        error="temporary network error",
+        error_type=ErrorType.TRANSIENT,
+    )
+    step = WorkflowStep(
+        workflow_id=uuid4(),
+        step_id="step1",
+        tool_name="github::create_branch",
+        tool_args={},
+    )
+    async def mock_mark_step_failed(step, error, error_type):
+        step.status = "PENDING"
+        step.attempt_count = 1
+        step.retry_after = datetime.now(timezone.utc) + timedelta(seconds=10)
+
+    repository.mark_step_failed.side_effect = mock_mark_step_failed
+    worker = WorkflowWorker(repository, executor)
+    await worker.process_step(step)
+    repository.append_event.assert_any_await(
+        workflow_id=step.workflow_id,
+        step_id="step1",
+        event_type="STEP_RETRY_SCHEDULED",
+        payload={
+            "retry_after": step.retry_after.isoformat(),
+            "attempt": 1,
+        },
+    )

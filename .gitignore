@@ -36,3 +36,6 @@ Thumbs.db
 .config.mcp-server.yaml
 
 .tests
+
+#project documentation (local only)
+PROJECT_BIBLE.pdf
