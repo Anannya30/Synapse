@@ -7,6 +7,7 @@ if sys.platform == "win32":
 import pytest_asyncio
 from sqlalchemy.pool import NullPool
 from packages.shared.config import config
+from packages.runtime.database import _json_serializer
 from sqlalchemy.ext.asyncio import AsyncSession , async_sessionmaker , create_async_engine
 
 @pytest_asyncio.fixture
@@ -33,3 +34,22 @@ async def db_session():
             await test_engine.dispose()
         except Exception:
             pass
+
+
+@pytest_asyncio.fixture
+async def session_factory():
+    test_engine = create_async_engine(
+        config.async_database_url,
+        echo=False,
+        poolclass=NullPool,
+        json_serializer=_json_serializer,
+    )
+    factory = async_sessionmaker(
+        bind=test_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+    try:
+        yield factory
+    finally:
+        await test_engine.dispose()

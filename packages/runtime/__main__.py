@@ -15,7 +15,7 @@ async def run_burst(timeout_seconds:int):
     async with SessionLocal() as session:#opening a db session
         repository = WorkflowRepository(session)#db access layer
         executor = StepExecutor(gateway)#tool calling layer
-        worker = WorkflowWorker(repository , executor)
+        worker = WorkflowWorker(repository , executor , session_factory=SessionLocal)
 
         await worker.burst_execute(timeout_seconds)#actual work executes
 

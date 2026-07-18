@@ -1,22 +1,34 @@
-from packages.runtime.repository import WorkflowRepository 
+from packages.runtime.repository import WorkflowRepository
 from packages.runtime.executor import StepExecutor
 from packages.runtime.models import WorkflowStep , Workflow
 from packages.runtime.errors import ErrorType
+from packages.runtime.database import SessionLocal
+from sqlalchemy.ext.asyncio import async_sessionmaker
 import asyncio
 import time
 
 class WorkflowWorker:
-    def __init__(self , repository : WorkflowRepository , executor : StepExecutor):
+    def __init__(
+        self ,
+        repository : WorkflowRepository ,
+        executor : StepExecutor ,
+        session_factory : async_sessionmaker = SessionLocal ,
+    ):
         self.repository = repository
         self.executor = executor
+        self.session_factory = session_factory
 
     async def process_step(self , step: WorkflowStep):
-        result = await self.executor.execute_step(step)
+        async with self.session_factory() as session:
+            repository = WorkflowRepository(session)
+            db_step = await session.get(WorkflowStep , step.id)
 
-        if result.success:
-            await self.repository.mark_step_success(step , result.output)
-        else:
-            await self.repository.mark_step_failed(step , result.error or "Unkown error" , result.error_type or ErrorType.UNKNOWN,)
+            result = await self.executor.execute_step(db_step)
+
+            if result.success:
+                await repository.mark_step_success(db_step , result.output)
+            else:
+                await repository.mark_step_failed(db_step , result.error or "Unkown error" , result.error_type or ErrorType.UNKNOWN,)
         
     async def process_workflow(self , workflow:Workflow):
         steps = await self.repository.claim_ready_steps(workflow) 

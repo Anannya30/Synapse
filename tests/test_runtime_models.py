@@ -8,7 +8,22 @@ from packages.runtime.executor import StepExecutor , StepExecutionResult
 from unittest.mock import AsyncMock
 from packages.runtime.worker import WorkflowWorker
 from packages.runtime.errors import ErrorType
-from datetime import datetime, timezone 
+from packages.gateway_core.registry import ServerRegistry
+from packages.gateway_core.gateway import MCPGateway
+from datetime import datetime, timezone
+from sqlalchemy import select
+
+
+def build_real_executor():
+    registry = ServerRegistry("config/mcp-servers.yaml")
+    registry.load()
+    gateway = MCPGateway(registry)
+    return gateway, StepExecutor(gateway)
+
+
+async def close_gateway(gateway):
+    for manager in gateway.sessions.values():
+        await manager.close()
 
 def test_create_workflow():
     workflow = Workflow(
@@ -274,47 +289,63 @@ async def test_update_workflow_status_running_no_timestamp(db_session):
     assert workflow.completed_at is None
 
 @pytest.mark.asyncio
-async def test_process_step_success_calls_mark_step_success():
-    repository = AsyncMock()
-    executor = AsyncMock()
+async def test_process_step_success_real_db(db_session, session_factory):
+    repo = WorkflowRepository(db_session)
+    workflow = Workflow(plan={}, dag={})
+    workflow = await repo.create_workflow(workflow)
 
-    executor.execute_step.return_value = StepExecutionResult(
-        success = True,
-        output = {"branch": "feature/test"},
-    )
-    worker = WorkflowWorker(repository , executor)
     step = WorkflowStep(
-        step_id = "step1",
-        tool_name = "github :: create_branch",
-        tool_args = {}
+        workflow_id=workflow.id,
+        step_id="A",
+        tool_name="notes::list_notes",
+        tool_args={},
+        status="RUNNING",
     )
-    await worker.process_step(step)
-    executor.execute_step.assert_awaited_once_with(step)
-    repository.mark_step_success.assert_awaited_once_with(
-        step , {"branch" : "feature/test"}
+    db_session.add(step)
+    await db_session.commit()
+    await db_session.refresh(step)
+
+    gateway, executor = build_real_executor()
+    worker = WorkflowWorker(repo, executor, session_factory=session_factory)
+    try:
+        await worker.process_step(step)
+    finally:
+        await close_gateway(gateway)
+
+    result = await db_session.execute(
+        select(WorkflowStep.status).where(WorkflowStep.id == step.id)
     )
-    repository.mark_step_failed.assert_not_awaited()
+    assert result.scalar_one() == "SUCCEEDED"
 
 @pytest.mark.asyncio
-async def test_process_step_failure_calls_mark_step_failed():
-    repository = AsyncMock()
-    executor = AsyncMock()
+async def test_process_step_failure_real_db(db_session, session_factory):
+    repo = WorkflowRepository(db_session)
+    workflow = Workflow(plan={}, dag={})
+    workflow = await repo.create_workflow(workflow)
 
-    executor.execute_step.return_value = StepExecutionResult(
-        success = False,
-        error = "boom",
-        error_type=ErrorType.UNKNOWN
-    )
-    worker = WorkflowWorker(repository , executor)
     step = WorkflowStep(
-        step_id="step1",
-        tool_name="jira::create_ticket",
+        workflow_id=workflow.id,
+        step_id="A",
+        tool_name="nonexistent::tool",
         tool_args={},
+        status="RUNNING",
+        max_attempts=1,
     )
-    await worker.process_step(step)
-    executor.execute_step.assert_awaited_once_with(step)
-    repository.mark_step_failed.assert_awaited_once_with(step , "boom" , ErrorType.UNKNOWN)
-    repository.mark_step_success.assert_not_awaited()
+    db_session.add(step)
+    await db_session.commit()
+    await db_session.refresh(step)
+
+    gateway, executor = build_real_executor()
+    worker = WorkflowWorker(repo, executor, session_factory=session_factory)
+    try:
+        await worker.process_step(step)
+    finally:
+        await close_gateway(gateway)
+
+    result = await db_session.execute(
+        select(WorkflowStep.status).where(WorkflowStep.id == step.id)
+    )
+    assert result.scalar_one() == "FAILED"
 
 @pytest.mark.asyncio
 async def test_process_workflow_returns_false_when_no_ready_steps():
@@ -329,25 +360,40 @@ async def test_process_workflow_returns_false_when_no_ready_steps():
     executor.execute_step.assert_not_awaited()
 
 @pytest.mark.asyncio
-async def test_process_workflow_processes_all_claimed_steps_concurrently():
-    repository = AsyncMock()
-    executor = AsyncMock()
+async def test_process_workflow_branching_runs_steps_concurrently(db_session, session_factory):
+    repo = WorkflowRepository(db_session)
 
-    step_a = WorkflowStep(step_id="stepA", tool_name="github::create_branch", tool_args={})
-    step_b = WorkflowStep(step_id="stepB", tool_name="jira::create_ticket", tool_args={})
+    dag = WorkflowDAG()
+    dag.add_node(ToolCallNode(id="A", tool="notes::list_notes", args={}))
+    dag.add_node(ToolCallNode(id="B", tool="notes::list_notes", args={}))
+    dag.add_node(ToolCallNode(id="C", tool="notes::list_notes", args={}))
+    dag.add_edges("A", "B")
+    dag.add_edges("A", "C")
 
-    repository.claim_ready_steps.return_value = [step_a, step_b]
-    executor.execute_step.return_value = StepExecutionResult(
-        success=True,
-        output={},
+    workflow = Workflow(plan={}, dag=dag.dag_to_json())
+    workflow = await repo.create_workflow(workflow)
+    await repo.create_workflow_steps(workflow.id, dag)
+
+    gateway, executor = build_real_executor()
+    worker = WorkflowWorker(repo, executor, session_factory=session_factory)
+    try:
+        await gateway.list_tools("notes")
+        while await worker.process_workflow(workflow):
+            pass
+        await repo.maybe_complete_workflow(workflow)
+    finally:
+        await close_gateway(gateway)
+
+    result = await db_session.execute(
+        select(WorkflowStep.step_id, WorkflowStep.status).where(
+            WorkflowStep.workflow_id == workflow.id
+        )
     )
-    worker = WorkflowWorker(repository, executor)
-    workflow = Workflow(plan={}, dag={})
-    result = await worker.process_workflow(workflow)
+    statuses = {row.step_id: row.status for row in result}
+    assert statuses == {"A": "SUCCEEDED", "B": "SUCCEEDED", "C": "SUCCEEDED"}
 
-    assert result is True
-    assert executor.execute_step.await_count == 2
-    assert repository.mark_step_success.await_count == 2
+    await db_session.refresh(workflow)
+    assert workflow.status == "COMPLETED"
 
 @pytest.mark.asyncio
 async def test_burst_execute_exits_immediately_when_no_active_workflows():
@@ -463,3 +509,74 @@ async def test_dead_letter_step_defaults(db_session):
     assert dead_step.final_error == "tool not found"
     assert dead_step.all_attempts == {}
     assert dead_step.created_at is not None
+
+@pytest.mark.asyncio
+async def test_mark_step_failed_adds_to_dead_letter_queue(db_session):
+    repo = WorkflowRepository(db_session)
+    workflow = Workflow(plan={}, dag={})
+    workflow = await repo.create_workflow(workflow)
+
+    step = WorkflowStep(
+        workflow_id=workflow.id,
+        step_id="step1",
+        tool_name="github::create_branch",
+        tool_args={},
+        max_attempts=1,
+    )
+
+    db_session.add(step)
+    await db_session.commit()
+    await db_session.refresh(step)
+
+    await repo.mark_step_failed(
+        step,
+        error="tool crashed",
+        error_type=ErrorType.PERMANENT,
+    )
+    result = await db_session.execute(
+        select(DeadLetterStep).where(
+            DeadLetterStep.original_step_id == step.id
+        )
+    )
+
+    dead_step = result.scalar_one_or_none()
+
+    assert dead_step is not None
+    assert dead_step.original_step_id == step.id
+    assert dead_step.workflow_id == workflow.id
+    assert dead_step.tool_name == "github::create_branch"
+    assert dead_step.final_error == "tool crashed"
+    assert dead_step.all_attempts["attempt_count"] == 1
+    assert dead_step.all_attempts["max_attempts"] == 1
+
+@pytest.mark.asyncio
+async def test_mark_step_failed_does_not_add_to_dead_letter_queue_before_max_attempts(db_session):
+    repo = WorkflowRepository(db_session)
+    workflow = Workflow(plan={}, dag={})
+    workflow = await repo.create_workflow(workflow)
+
+    step = WorkflowStep(
+        workflow_id=workflow.id,
+        step_id="step1",
+        tool_name="github::create_branch",
+        tool_args={},
+        max_attempts=3,
+    )
+
+    db_session.add(step)
+    await db_session.commit()
+    await db_session.refresh(step)
+
+    await repo.mark_step_failed(
+        step,
+        error="temporary timeout",
+        error_type=ErrorType.TRANSIENT,
+    )
+    result = await db_session.execute(
+        select(DeadLetterStep).where(
+            DeadLetterStep.original_step_id == step.id
+        )
+    )
+
+    dead_step = result.scalar_one_or_none()
+    assert dead_step is None

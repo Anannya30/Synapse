@@ -1,7 +1,7 @@
 from datetime import datetime, timezone , timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from packages.runtime.models import Workflow , WorkflowStep , WorkflowEvent
+from packages.runtime.models import Workflow , WorkflowStep , WorkflowEvent , DeadLetterStep
 from packages.gateway_core.dag import WorkflowDAG , NodeStatus
 from packages.runtime.errors import ErrorType 
 from sqlalchemy import or_
@@ -121,6 +121,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
             step.completed_at = datetime.now(timezone.utc)
             step.retry_after = None
             step.claimed_at = None  
+            await self.add_to_dead_letter_queue(step) #once failed call the below func to save the the fail details and then commit all together
         else:
             step.status = "PENDING"
             step.claimed_at = None
@@ -128,6 +129,19 @@ class WorkflowRepository: #handles all database operations for workflow executio
                 datetime.now(timezone.utc)+ timedelta(seconds=min(300, (2 ** step.attempt_count) * 10))
             )
         await self.session.commit()
+
+    async def add_to_dead_letter_queue(self , step: WorkflowStep):
+        dead_step = DeadLetterStep(
+            original_step_id = step.id,
+            workflow_id = step.workflow_id,
+            tool_name=step.tool_name,
+            final_error=step.error,
+            all_attempts={
+                "attempt_count": step.attempt_count,
+                "max_attempts": step.max_attempts,
+            }
+        )
+        self.session.add(dead_step)
 
     async def append_event(self , workflow_id , event_type , payload , step_id = None):
         event = WorkflowEvent(
