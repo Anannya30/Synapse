@@ -8,9 +8,9 @@ class Config(BaseSettings):
     GEMINI_API_KEY: str
     LOG_LEVEL: str = "DEBUG"
     DATABASE_URL: str
-    REDIS_URL: str
+    REDIS_URL: str | None = None
 
-    @field_validator("GEMINI_API_KEY", "DATABASE_URL", "REDIS_URL")
+    @field_validator("GEMINI_API_KEY", "DATABASE_URL")
     @classmethod
     def must_not_be_empty(cls, v: str) -> str:
         if not v:

@@ -10,7 +10,7 @@ from packages.runtime.worker import WorkflowWorker
 from packages.runtime.errors import ErrorType
 from packages.gateway_core.registry import ServerRegistry
 from packages.gateway_core.gateway import MCPGateway
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from sqlalchemy import select
 
 
@@ -580,3 +580,70 @@ async def test_mark_step_failed_does_not_add_to_dead_letter_queue_before_max_att
 
     dead_step = result.scalar_one_or_none()
     assert dead_step is None
+
+@pytest.mark.asyncio
+async def test_claim_ready_steps_claims_ready_step(db_session):
+    repo = WorkflowRepository(db_session)
+
+    dag = WorkflowDAG()
+    dag.add_node(ToolCallNode(id="A", tool="notes::list_notes", args={}))
+
+    workflow = Workflow(plan={}, dag=dag.dag_to_json())
+    workflow = await repo.create_workflow(workflow)
+    steps = await repo.create_workflow_steps(workflow.id, dag)
+
+    assert steps[0].retry_after is None
+
+    claimed = await repo.claim_ready_steps(workflow)
+
+    assert len(claimed) == 1
+    assert claimed[0].step_id == "A"
+    assert claimed[0].status == "RUNNING"
+    assert claimed[0].claimed_at is not None
+
+@pytest.mark.asyncio
+async def test_claim_ready_steps_skips_future_retry(db_session):
+    repo = WorkflowRepository(db_session)
+
+    dag = WorkflowDAG()
+    dag.add_node(ToolCallNode(id="A", tool="notes::list_notes", args={}))
+
+    workflow = Workflow(plan={}, dag=dag.dag_to_json())
+    workflow = await repo.create_workflow(workflow)
+    steps = await repo.create_workflow_steps(workflow.id, dag)
+
+    steps[0].retry_after = datetime.now(timezone.utc) + timedelta(hours=1)
+    await db_session.commit()
+
+    claimed = await repo.claim_ready_steps(workflow)
+
+    assert claimed == []
+
+    await db_session.refresh(steps[0])
+    assert steps[0].status == "PENDING"
+    assert steps[0].claimed_at is None
+
+@pytest.mark.asyncio
+async def test_claim_ready_steps_dependency_and_retry(db_session):
+    repo = WorkflowRepository(db_session)
+
+    dag = WorkflowDAG()
+    dag.add_node(ToolCallNode(id="A", tool="notes::list_notes", args={}))
+    dag.add_node(ToolCallNode(id="B", tool="notes::list_notes", args={}))
+    dag.add_edges("A", "B")
+
+    workflow = Workflow(plan={}, dag=dag.dag_to_json())
+    workflow = await repo.create_workflow(workflow)
+    steps = await repo.create_workflow_steps(workflow.id, dag)
+
+    steps_by_id = {step.step_id: step for step in steps}
+    steps_by_id["A"].status = "SUCCEEDED"
+    steps_by_id["B"].retry_after = None
+    await db_session.commit()
+
+    claimed = await repo.claim_ready_steps(workflow)
+
+    assert len(claimed) == 1
+    assert claimed[0].step_id == "B"
+    assert claimed[0].status == "RUNNING"
+    assert claimed[0].claimed_at is not None
