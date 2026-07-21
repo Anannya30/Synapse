@@ -21,6 +21,7 @@ engine = create_async_engine(
     config.async_database_url,   
     echo=False,
     json_serializer=_json_serializer,
+    pool_pre_ping=True,
 )
 SessionLocal = async_sessionmaker( #defines each session
     bind=engine,

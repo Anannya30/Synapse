@@ -54,6 +54,9 @@ def build_planner_prompt(task:str , tools : list[dict])->str:
     - Only use the provided tools.
     - Do not invent tool names.
     - Every dependency must reference an existing step.
+    - If the task requires a capability that none of the available tools provide, return a plan with an empty "steps" list.
+    - Do NOT substitute an unrelated tool to fake a capability. For example, do not use a note or file tool to pretend to send a message, make a phone call, search the web, or perform any action the listed tools cannot actually do.
+    - Only create steps that use the tools above for their real, described purpose.
     - Return ONLY raw JSON.
     - Do NOT wrap the JSON in markdown.
     - Do NOT use ```json fences.

@@ -2,6 +2,7 @@ from fastapi import FastAPI, Depends , HTTPException
 from contextlib import asynccontextmanager
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
+from google.genai import errors as genai_errors
 
 from dotenv import load_dotenv
 load_dotenv(override=True)
@@ -9,7 +10,7 @@ load_dotenv(override=True)
 from packages.gateway_core.gateway import MCPGateway
 from packages.gateway_core.planner import Planner
 from packages.gateway_core.registry import ServerRegistry
-from packages.gateway_core.validator import PlanValidator
+from packages.gateway_core.validator import PlanValidator , PlanningError
 from packages.runtime.bridge import plan_to_workflow
 from packages.runtime.database import get_session
 from packages.runtime.repository import WorkflowRepository
@@ -52,14 +53,27 @@ class CreateWorkflowRequest(BaseModel):
     task : str
 
 @app.post("/workflows")
-async def create_workflow(body : CreateWorkflowRequest , session : AsyncSession = Depends(get_session)) -> dict:
+async def create_workflow(body: CreateWorkflowRequest, session: AsyncSession = Depends(get_session)) -> dict:
     catalog = app.state.catalog
-    plan = app.state.planner.generate_plan(body.task , catalog)#generates a structured plan using available tools and task
-    app.state.validator.validate(plan , catalog)#validating the plan
-    repository = WorkflowRepository(session)#turns the plan into db rows, steps all marked pending 
-    workflow_id = await plan_to_workflow(plan , repository)
+    try:
+        plan = app.state.planner.generate_valid_plan(body.task, catalog, app.state.validator)
+    except PlanningError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except genai_errors.ClientError as e:
+        if e.code == 429:
+            raise HTTPException(
+                status_code=429,
+                detail="The planning service is temporarily rate-limited. Please try again in a minute.",
+            )
+        raise HTTPException(
+            status_code=502,
+            detail="The planning service returned an error. Please try again later.",
+        )
 
-    return {"workflow_id":str(workflow_id) , "status" :  "PENDING"}
+    repository = WorkflowRepository(session)
+    workflow_id = await plan_to_workflow(plan, repository)
+
+    return {"workflow_id": str(workflow_id), "status": "PENDING"}
 
 @app.get("/workflows/{workflow_id}")
 async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_session))->dict : 
