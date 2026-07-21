@@ -197,3 +197,23 @@ class WorkflowRepository: #handles all database operations for workflow executio
             step.claimed_at = None
         await self.session.commit()
         return len(steps)
+    
+    async def get_workflow_with_steps(self , workflow_id) -> tuple[Workflow | None , list[WorkflowStep]]:
+        workflow = await self.get_workflow(workflow_id)
+        if workflow is None:
+            return None , []
+        result = await self.session.execute(
+            select(WorkflowStep).where(
+                WorkflowStep.workflow_id == workflow_id
+            )
+        )
+        steps = list(result.scalars())
+        return workflow , steps
+    
+    async def get_events(self , workflow_id) -> list[WorkflowEvent]:
+        result = await self.session.execute(
+            select(WorkflowEvent)
+            .where(WorkflowEvent.workflow_id == workflow_id)
+            .order_by(WorkflowEvent.created_at , WorkflowEvent.id)
+        )
+        return list(result.scalars())

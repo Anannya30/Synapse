@@ -1,0 +1,96 @@
+from fastapi import FastAPI, Depends , HTTPException
+from contextlib import asynccontextmanager
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from dotenv import load_dotenv
+load_dotenv(override=True)
+
+from packages.gateway_core.gateway import MCPGateway
+from packages.gateway_core.planner import Planner
+from packages.gateway_core.registry import ServerRegistry
+from packages.gateway_core.validator import PlanValidator
+from packages.runtime.bridge import plan_to_workflow
+from packages.runtime.database import get_session
+from packages.runtime.repository import WorkflowRepository
+
+
+async def build_catalog(registry:ServerRegistry , gateway:MCPGateway) ->list[dict]:
+    catalog = []
+    for server in registry.list_servers():
+        result = await gateway.list_tools(server)
+        for tool in result.tools:
+            catalog.append(
+                {
+                    "name" : f"{server}::{tool.name}",
+                    "description": tool.description,
+                    "input_schema": tool.inputSchema,
+                }
+            )
+    return catalog
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):#code which should run once at startup and once at shutdown
+    registry = ServerRegistry("config/mcp-servers.yaml")
+    registry.load()
+    gateway = MCPGateway(registry)
+
+    app.state.gateway = gateway
+    app.state.catalog = await build_catalog(registry , gateway)
+    app.state.planner = Planner()
+    app.state.validator = PlanValidator()
+
+    yield#everything above yeild runs at startup and after that runs at shutdown basically yeild -- pause ere and let server handle requests as long as it is alive
+
+app = FastAPI(lifespan=lifespan)
+
+@app.get("/health")
+async def health() -> dict:
+    return {"status" : "ok"}
+
+class CreateWorkflowRequest(BaseModel):
+    task : str
+
+@app.post("/workflows")
+async def create_workflow(body : CreateWorkflowRequest , session : AsyncSession = Depends(get_session)) -> dict:
+    catalog = app.state.catalog
+    plan = app.state.planner.generate_plan(body.task , catalog)#generates a structured plan using available tools and task
+    app.state.validator.validate(plan , catalog)#validating the plan
+    repository = WorkflowRepository(session)#turns the plan into db rows, steps all marked pending 
+    workflow_id = await plan_to_workflow(plan , repository)
+
+    return {"workflow_id":str(workflow_id) , "status" :  "PENDING"}
+
+@app.get("/workflows/{workflow_id}")
+async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_session))->dict : 
+    repository = WorkflowRepository(session)
+    workflow , steps = await repository.get_workflow_with_steps(workflow_id)
+
+    if workflow is None:
+        raise HTTPException(status_code=404 , detail="workflow is not found")
+    return {
+        "status" : workflow.status,
+        "steps":[
+            {
+                "step_id": step.step_id,
+                "status": step.status,
+                "tool_name": step.tool_name,
+            }
+            for step in steps
+        ]
+    }
+
+@app.get("/workflows/{workflow_id}/events")
+async def get_workflow_events(workflow_id : str , session : AsyncSession = Depends(get_session))->list[dict]:
+    repository = WorkflowRepository(session)
+    events = await repository.get_events(workflow_id)
+
+    return [
+        {
+            "event_type": event.event_type,
+            "step_id": event.step_id,
+            "payload": event.payload,
+            "created_at": event.created_at.isoformat(),
+        }
+        for event in events
+    ]
