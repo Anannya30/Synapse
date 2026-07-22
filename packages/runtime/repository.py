@@ -116,7 +116,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
         step.attempt_count +=1
         step.error = error
         step.error_type = error_type.value
-        if step.attempt_count >= step.max_attempts:
+        if error_type == ErrorType.PERMANENT or step.attempt_count >= step.max_attempts:
             step.status = "FAILED"
             step.completed_at = datetime.now(timezone.utc)
             step.retry_after = None
