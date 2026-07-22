@@ -5,7 +5,7 @@ from packages.runtime.models import Workflow
 from packages.runtime.repository import WorkflowRepository
 
 
-async def plan_to_workflow(plan: WorkflowPlan, repository: WorkflowRepository):
+async def plan_to_workflow(plan: WorkflowPlan, repository: WorkflowRepository, user_id: str):
     dag = WorkflowDAG()
 
     for step in plan.steps:
@@ -23,6 +23,7 @@ async def plan_to_workflow(plan: WorkflowPlan, repository: WorkflowRepository):
 
     workflow = Workflow(
         status="PENDING",
+        user_id=user_id,
         plan=plan.model_dump(),
         dag=dag.dag_to_json(),
         context={},

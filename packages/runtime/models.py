@@ -15,6 +15,11 @@ class Workflow(Base):
         default=uuid4,
     )
 
+    user_id: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
     status : Mapped[str] = mapped_column(
         String(20),
         default="PENDING",

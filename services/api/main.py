@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from google.genai import errors as genai_errors
+from services.api.auth import require_user
 
 from dotenv import load_dotenv
 load_dotenv(override=True)
@@ -53,7 +54,7 @@ class CreateWorkflowRequest(BaseModel):
     task : str
 
 @app.post("/workflows")
-async def create_workflow(body: CreateWorkflowRequest, session: AsyncSession = Depends(get_session)) -> dict:
+async def create_workflow(body: CreateWorkflowRequest, session: AsyncSession = Depends(get_session) , user_id: str = Depends(require_user)) -> dict:
     catalog = app.state.catalog
     try:
         plan = app.state.planner.generate_valid_plan(body.task, catalog, app.state.validator)
@@ -71,14 +72,14 @@ async def create_workflow(body: CreateWorkflowRequest, session: AsyncSession = D
         )
 
     repository = WorkflowRepository(session)
-    workflow_id = await plan_to_workflow(plan, repository)
+    workflow_id = await plan_to_workflow(plan, repository , user_id)
 
     return {"workflow_id": str(workflow_id), "status": "PENDING"}
 
 @app.get("/workflows/{workflow_id}")
-async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_session))->dict : 
+async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_session) , user_id: str = Depends(require_user))->dict : 
     repository = WorkflowRepository(session)
-    workflow , steps = await repository.get_workflow_with_steps(workflow_id)
+    workflow , steps = await repository.get_workflow_with_steps(workflow_id , user_id)
 
     if workflow is None:
         raise HTTPException(status_code=404 , detail="workflow is not found")
@@ -95,9 +96,9 @@ async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_ses
     }
 
 @app.get("/workflows/{workflow_id}/events")
-async def get_workflow_events(workflow_id : str , session : AsyncSession = Depends(get_session))->list[dict]:
+async def get_workflow_events(workflow_id : str , session : AsyncSession = Depends(get_session), user_id: str = Depends(require_user))->list[dict]:
     repository = WorkflowRepository(session)
-    events = await repository.get_events(workflow_id)
+    events = await repository.get_events(workflow_id , user_id)
 
     return [
         {

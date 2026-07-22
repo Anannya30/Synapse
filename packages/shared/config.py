@@ -10,6 +10,7 @@ class Config(BaseSettings):
     DATABASE_URL: str
     REDIS_URL: str | None = None
     SUPABASE_JWT_SECRET: str | None = None
+    SUPABASE_URL: str | None = None
 
     @field_validator("GEMINI_API_KEY", "DATABASE_URL")
     @classmethod

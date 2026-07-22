@@ -19,6 +19,7 @@ dependencies = [
     "sqlalchemy>=2.0.51",
     "fastapi",
     "uvicorn[standard]",
+    "pyjwt",
 ]
 
 [dependency-groups]
