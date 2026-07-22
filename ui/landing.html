@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SYNAPSE — You Ask. Agents Execute.</title>
+
+  <!-- body font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+  <!-- trail canvas -->
+  <canvas id="trail"></canvas>
+
+  <div class="page">
+    <!-- top bar -->
+    <header class="nav">
+      <a class="brand" href="landing.html" aria-label="SYNAPSE home">
+        <span class="glyph" aria-hidden="true">
+          <i></i><i></i><i></i>
+          <i></i><i></i><i></i>
+          <i></i><i></i><i></i>
+        </span>
+        <span class="brand-name">SYNAPSE</span>
+      </a>
+
+      <nav class="nav-actions">
+        <a class="link-quiet" href="auth.html">log in</a>
+        <a class="btn-solid" href="auth.html?mode=signup" role="button">sign up</a>
+      </nav>
+    </header>
+
+    <!-- hero -->
+    <main class="hero">
+      <!-- firing A -->
+      <h1 class="wordmark" aria-label="SYNAPSE"><span id="wordmark-type"></span></h1>
+
+      <p class="tagline"><span id="tagline-type"></span></p>
+
+      <!-- enter cta -->
+      <a class="enter" href="auth.html">
+        ENTER <span class="arrow" aria-hidden="true">&rarr;</span>
+      </a>
+    </main>
+
+    <!-- boot-log -->
+    <footer class="footer">
+      <div class="bootlog" id="bootlog" aria-hidden="true">
+        <div class="line" data-text="One prompt"></div>
+        <div class="line" data-text="Multiple AI agents"></div>
+        <div class="line" data-text="Real work completed"></div>
+      </div>
+    </footer>
+  </div>
+
+  <script src="landing.js"></script>
+</body>
+
+</html>
