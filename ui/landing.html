@@ -6,17 +6,51 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SYNAPSE — You Ask. Agents Execute.</title>
 
-  <!-- body font -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
-
   <link rel="stylesheet" href="style.css" />
 </head>
 
 <body>
+  <!-- dot grid -->
+  <div class="dotgrid" aria-hidden="true"></div>
+
   <!-- trail canvas -->
   <canvas id="trail"></canvas>
+
+  <!-- floating bot -->
+  <div class="bot" aria-hidden="true">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="100%" height="100%" aria-hidden="true">
+      <g>
+        <path d="M28.95 15.24h1.53v7.62h-1.53Z" fill="currentColor"></path>
+        <path
+          d="m27.43 24.39 1.52 0 0 -1.53 -1.52 0 0 -7.62 1.52 0 0 -1.52 -1.52 0 0 -3.05 -1.53 0 0 3.05 -19.8 0 0 -3.05 -1.53 0 0 3.05 -1.52 0 0 1.52 1.52 0 0 7.62 -1.52 0 0 1.53 1.52 0 0 1.52 1.53 0 0 -10.67 19.8 0 0 10.67 1.53 0 0 -1.52z"
+          fill="currentColor"></path>
+        <path d="M25.9 0h1.53v1.53H25.9Z" fill="currentColor"></path>
+        <path d="M24.38 25.91h1.52v1.52h-1.52Z" fill="currentColor"></path>
+        <path d="M24.38 7.62h1.52v3.05h-1.52Z" fill="currentColor"></path>
+        <path d="M24.38 1.53h1.52v1.52h-1.52Z" fill="currentColor"></path>
+        <path d="M22.86 6.1h1.52v1.52h-1.52Z" fill="currentColor"></path>
+        <path d="M22.86 3.05h1.52v1.53h-1.52Z" fill="currentColor"></path>
+        <path d="m21.33 30.48 1.53 0 0 -1.52 1.52 0 0 -1.53 -3.05 0 0 3.05z" fill="currentColor"></path>
+        <path d="M19.81 4.58h3.05V6.1h-3.05Z" fill="currentColor"></path>
+        <path d="M18.29 30.48h3.04V32h-3.04Z" fill="currentColor"></path>
+        <path d="m13.71 27.43 0 3.05 1.53 0 0 -1.52 1.52 0 0 1.52 1.53 0 0 -3.05 -4.58 0z" fill="currentColor"></path>
+        <path d="M12.19 3.05h7.62v1.53h-7.62Z" fill="currentColor"></path>
+        <path d="M10.67 30.48h3.04V32h-3.04Z" fill="currentColor"></path>
+        <path
+          d="M22.86 12.19V9.15h-1.53V7.62H10.67v1.53H9.14v3.04Zm-4.57 -3.04h1.52v1.52h-1.52Zm-6.1 0h1.52v1.52h-1.52Z"
+          fill="currentColor"></path>
+        <path d="M9.14 4.58h3.05V6.1H9.14Z" fill="currentColor"></path>
+        <path d="m7.62 27.43 0 1.53 1.52 0 0 1.52 1.53 0 0 -3.05 -3.05 0z" fill="currentColor"></path>
+        <path d="M7.62 6.1h1.52v1.52H7.62Z" fill="currentColor"></path>
+        <path d="M7.62 3.05h1.52v1.53H7.62Z" fill="currentColor"></path>
+        <path d="M6.1 25.91h1.52v1.52H6.1Z" fill="currentColor"></path>
+        <path d="M6.1 7.62h1.52v3.05H6.1Z" fill="currentColor"></path>
+        <path d="M6.1 1.53h1.52v1.52H6.1Z" fill="currentColor"></path>
+        <path d="M4.57 0H6.1v1.53H4.57Z" fill="currentColor"></path>
+        <path d="M1.52 15.24h1.53v7.62H1.52Z" fill="currentColor"></path>
+      </g>
+    </svg>
+  </div>
 
   <div class="page">
     <!-- top bar -->
@@ -29,11 +63,6 @@
         </span>
         <span class="brand-name">SYNAPSE</span>
       </a>
-
-      <nav class="nav-actions">
-        <a class="link-quiet" href="auth.html">log in</a>
-        <a class="btn-solid" href="auth.html?mode=signup" role="button">sign up</a>
-      </nav>
     </header>
 
     <!-- hero -->
@@ -44,9 +73,9 @@
       <p class="tagline"><span id="tagline-type"></span></p>
 
       <!-- enter cta -->
-      <a class="enter" href="auth.html">
-        ENTER <span class="arrow" aria-hidden="true">&rarr;</span>
-      </a>
+      <button class="enter" id="try-now" type="button">
+        TRY NOW <span class="arrow" aria-hidden="true">&rarr;</span>
+      </button>
     </main>
 
     <!-- boot-log -->
@@ -59,7 +88,57 @@
     </footer>
   </div>
 
+
+  <!-- auth modal -->
+  <div class="modal" id="auth-modal" hidden>
+    <div class="backdrop" id="auth-backdrop"></div>
+
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" id="auth-sheet">
+
+      <button class="sheet-close" id="sheet-close" type="button" aria-label="Close">&#10005;</button>
+
+      <div class="sheet-inner">
+        <h2 class="sheet-mark" id="sheet-title">SYN<span class="fire">A</span>PSE</h2>
+        <p class="sheet-label"><span class="prompt">&gt;</span> <span id="mode-label">log in</span></p>
+
+        <form class="auth-form" id="auth-form" novalidate>
+          <div class="field">
+            <label for="email">email</label>
+            <input type="email" id="email" name="email" placeholder="you@example.com" autocomplete="email" />
+          </div>
+
+          <div class="field">
+            <label for="password">password</label>
+            <input type="password" id="password" name="password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
+              autocomplete="current-password" />
+          </div>
+
+          <div class="field" id="confirm-field" hidden>
+            <label for="confirm">confirm password</label>
+            <input type="password" id="confirm" name="confirm" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
+              autocomplete="new-password" />
+          </div>
+
+          <button class="btn-primary" id="submit-btn" type="submit">
+            <span id="submit-text">LOG IN</span>
+            <span class="arrow" aria-hidden="true">&rarr;</span>
+          </button>
+
+          <p class="form-msg" id="form-msg" role="alert" aria-live="polite"></p>
+        </form>
+
+        <p class="toggle-line">
+          <span id="toggle-text">no account?</span>
+          <button class="toggle-btn" id="toggle-mode" type="button">sign up</button>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
   <script src="landing.js"></script>
+  <script src="auth.js"></script>
 </body>
 
 </html>

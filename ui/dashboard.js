@@ -1,0 +1,543 @@
+(function () {
+    "use strict";
+
+    // flip to false to use the real API
+    const USE_MOCK = true;
+
+    const cfg = window.SYNAPSE_CONFIG || {};
+    const API = (cfg.API_BASE || "").replace(/\/+$/, "");
+    const POLL_MS = 2500;
+
+    // elements
+    const input = document.getElementById("task-input");
+    const promptBox = document.getElementById("prompt-box");
+    const runBtn = document.getElementById("run-btn");
+    const runText = document.getElementById("run-text");
+    const planErr = document.getElementById("plan-error");
+    const statusEl = document.getElementById("run-status");
+    const statusText = document.getElementById("status-text");
+    const chain = document.getElementById("chain");
+    const logWrap = document.getElementById("log-wrap");
+    const logToggle = document.getElementById("log-toggle");
+    const logBody = document.getElementById("log-body");
+    const live = document.getElementById("live-region");
+    const histModal = document.getElementById("history-modal");
+    const histPanel = document.getElementById("history");
+    const histList = document.getElementById("history-list");
+    const histScrim = document.getElementById("history-scrim");
+
+    let timer = null;
+    let busy = false;
+    let lastSteps = {};   // step_id -> status, to avoid re-render
+    let lastEventCount = 0;
+    let readOnly = false;
+
+    // auth
+    function token() { return localStorage.getItem("synapse_token"); }
+
+    function requireAuth() {
+        if (USE_MOCK) return true;
+        if (!token()) { window.location.href = "landing.html"; return false; }
+        return true;
+    }
+
+    function logout() {
+        localStorage.removeItem("synapse_token");
+        window.location.href = "landing.html";
+    }
+
+    // show email from stored jwt
+    function showEmail() {
+        if (!USE_MOCK) return;
+        const t = token();
+        if (!t) return;
+        try {
+            const payload = JSON.parse(atob(t.split(".")[1]));
+            console.log(payload.email || "");
+        } catch (e) { /* ignore */ }
+    }
+
+    // fetch wrapper
+    async function api(path, opts) {
+        const o = opts || {};
+        o.headers = Object.assign({ "Content-Type": "application/json" },
+            o.headers || {}, { Authorization: "Bearer " + token() });
+        const res = await fetch(API + path, o);
+        if (res.status === 401) { logout(); throw new Error("unauthorized"); }
+        return res;
+    }
+
+    // textarea autogrow
+    function grow() {
+        input.style.height = "auto";
+        input.style.height = input.scrollHeight + "px";
+    }
+    input.addEventListener("input", grow);
+    input.addEventListener("focus", function () { promptBox.classList.add("focused"); });
+    input.addEventListener("blur", function () { promptBox.classList.remove("focused"); });
+
+    // status line
+    function setStatus(text, kind, pulsing) {
+        statusEl.hidden = false;
+        statusText.textContent = text;
+        statusEl.classList.toggle("done", kind === "done");
+        statusEl.classList.toggle("fail", kind === "fail");
+        statusEl.classList.toggle("live", !!pulsing);
+        live.textContent = text;
+    }
+
+    function setBusy(on) {
+        busy = on;
+        runBtn.disabled = on;
+        runText.textContent = on ? "RUNNING" : "RUN";
+    }
+
+    // step rendering — only touch cards whose status changed
+    function renderSteps(steps) {
+        const seen = {};
+        steps.forEach(function (s, i) {
+            seen[s.step_id] = true;
+            const status = (s.status || "PENDING").toLowerCase();
+            const prev = lastSteps[s.step_id];
+
+            let card = document.getElementById("step-" + s.step_id);
+
+            if (!card) {
+                card = document.createElement("div");
+                card.id = "step-" + s.step_id;
+                card.style.animationDelay = (i * 120) + "ms";
+                chain.appendChild(card);
+
+                const conn = document.createElement("div");
+                conn.id = "conn-" + s.step_id;
+                conn.className = "conn dashed";
+                chain.appendChild(conn);
+            }
+
+            if (prev === status && card.dataset.built === "1") return;
+
+            card.className = "step " + status;
+            card.dataset.built = "1";
+            card.innerHTML = "";
+
+            const row = document.createElement("div");
+            row.className = "step-row";
+
+            const dot = document.createElement("span");
+            dot.className = "dot";
+
+            const tool = document.createElement("span");
+            tool.className = "tool";
+            tool.textContent = s.tool_name || s.step_id;
+
+            const lab = document.createElement("span");
+            lab.className = "st-label";
+            lab.textContent =
+                status === "succeeded" ? "\u2713 succeeded"
+                    : status === "running" ? "running"
+                        : status === "failed" ? "\u2715 failed"
+                            : "queued";
+
+            row.appendChild(dot); row.appendChild(tool); row.appendChild(lab);
+            card.appendChild(row);
+
+            if (s.tool_args && Object.keys(s.tool_args).length) {
+                const a = document.createElement("div");
+                a.className = "args";
+                a.textContent = JSON.stringify(s.tool_args);
+                card.appendChild(a);
+            }
+
+            if (status === "failed" && s.error) {
+                const e = document.createElement("div");
+                e.className = "step-err";
+                e.textContent = s.error;
+                card.appendChild(e);
+            }
+
+            lastSteps[s.step_id] = status;
+        });
+
+        // connectors: solid+pulse only after a succeeded step
+        steps.forEach(function (s, i) {
+            const conn = document.getElementById("conn-" + s.step_id);
+            if (!conn) return;
+            const isLast = i === steps.length - 1;
+            if (isLast) { conn.style.display = "none"; return; }
+            conn.style.display = "";
+            const done = (s.status || "").toUpperCase() === "SUCCEEDED";
+            conn.className = "conn " + (done ? "solid" : "dashed");
+        });
+    }
+
+    // events
+    function renderEvents(events) {
+        if (!events.length) return;
+        logWrap.hidden = false;
+        if (events.length === lastEventCount) return;
+
+        logBody.innerHTML = "";
+        events.forEach(function (ev) {
+            const line = document.createElement("div");
+            const t = ev.event_type || "";
+            line.className = "log-line " +
+                (t.indexOf("SUCCEEDED") > -1 ? "ok"
+                    : t.indexOf("FAILED") > -1 ? "bad"
+                        : t.indexOf("STARTED") > -1 ? "run" : "");
+
+            const time = document.createElement("span");
+            time.className = "lt";
+            const d = ev.created_at ? new Date(ev.created_at) : new Date();
+            time.textContent = d.toLocaleTimeString([], { hour12: false });
+
+            const body = document.createElement("span");
+            body.className = "le";
+            body.textContent = t + (ev.step_id ? "  " + ev.step_id : "");
+
+            line.appendChild(time); line.appendChild(body);
+            logBody.appendChild(line);
+        });
+        lastEventCount = events.length;
+    }
+
+    logToggle.addEventListener("click", function () {
+        const open = logBody.hidden;
+        logBody.hidden = !open;
+        logToggle.classList.toggle("open", open);
+        logToggle.setAttribute("aria-expanded", String(open));
+    });
+
+    // history (localStorage for now — swap this fn for GET /workflows later)
+    function loadHistory() {
+        try { return JSON.parse(localStorage.getItem("synapse_runs") || "[]"); }
+        catch (e) { return []; }
+    }
+    function saveRun(entry) {
+        const list = loadHistory();
+        list.unshift(entry);
+        localStorage.setItem("synapse_runs", JSON.stringify(list.slice(0, 25)));
+        renderHistory();
+    }
+    function updateRun(id, status, snapshot) {
+        const list = loadHistory();
+        const hit = list.find(function (r) { return r.workflow_id === id; });
+        if (hit) {
+            hit.status = status;
+            if (snapshot) hit.snapshot = snapshot;
+            hit.finished_at = new Date().toISOString();
+            localStorage.setItem("synapse_runs", JSON.stringify(list));
+        }
+        renderHistory();
+    }
+
+    function renderHistory() {
+        const list = loadHistory();
+        histList.innerHTML = "";
+        if (!list.length) {
+            const p = document.createElement("p");
+            p.className = "hist-empty";
+            p.textContent = "no runs yet";
+            histList.appendChild(p);
+            return;
+        }
+        list.forEach(function (r) {
+            const wrap = document.createElement("div");
+            wrap.className = "hist-item-wrap";
+
+            const b = document.createElement("button");
+            b.className = "hist-item";
+            b.type = "button";
+
+            const d = document.createElement("span");
+            const st = (r.status || "PENDING").toLowerCase();
+            d.className = "dot";
+            if (st === "completed") d.style.background = "#5dcaa5";
+            else if (st === "failed") d.style.background = "#e24b4a";
+            else d.style.background = "#454545";
+
+            const t = document.createElement("span");
+            t.className = "htext";
+            t.textContent = r.task;
+
+            const open = document.createElement("span");
+            open.className = "hist-open";
+            open.textContent = "view \u2192";
+
+            b.appendChild(d); b.appendChild(t); b.appendChild(open);
+            b.addEventListener("click", function () { replay(r); });
+            wrap.appendChild(b);
+
+            // step + time summary
+            const snap = r.snapshot;
+            const meta = document.createElement("div");
+            meta.className = "hist-meta";
+            const bits = [];
+            bits.push((r.status || "PENDING").toLowerCase());
+            if (snap && snap.steps) {
+                const ok = snap.steps.filter(function (s) {
+                    return (s.status || "").toUpperCase() === "SUCCEEDED";
+                }).length;
+                bits.push(ok + "/" + snap.steps.length + " steps");
+            }
+            if (r.finished_at) {
+                bits.push(new Date(r.finished_at).toLocaleString([], {
+                    month: "short", day: "numeric",
+                    hour: "2-digit", minute: "2-digit", hour12: false
+                }));
+            }
+            meta.textContent = bits.join("  \u00b7  ");
+            wrap.appendChild(meta);
+
+            histList.appendChild(wrap);
+        });
+    }
+
+    function replay(run) {
+        closeHistory();
+        resetView();
+        input.value = run.task;
+        grow();
+        readOnly = true;
+
+        const snap = run.snapshot;
+        if (!snap) {
+            planErr.textContent = "No saved detail for this run.";
+            return;
+        }
+
+        renderSteps(snap.steps || []);
+        renderEvents(snap.events || []);
+
+        // open the log so the result is visible immediately
+        if ((snap.events || []).length) {
+            logWrap.hidden = false;
+            logBody.hidden = false;
+            logToggle.classList.add("open");
+            logToggle.setAttribute("aria-expanded", "true");
+        }
+
+        const s = (run.status || "").toUpperCase();
+        setStatus(
+            s === "COMPLETED" ? "COMPLETED" : s === "FAILED" ? "FAILED" : "QUEUED",
+            s === "COMPLETED" ? "done" : s === "FAILED" ? "fail" : "",
+            false
+        );
+    }
+
+    function openHistory() {
+        renderHistory();
+        histModal.hidden = false;
+        void histModal.offsetWidth;
+        histModal.classList.add("open");
+        document.body.classList.add("modal-open");
+    }
+    function closeHistory() {
+        histModal.classList.remove("open");
+        document.body.classList.remove("modal-open");
+        setTimeout(function () { histModal.hidden = true; }, 340);
+    }
+    document.getElementById("history-toggle").addEventListener("click", openHistory);
+    document.getElementById("history-close").addEventListener("click", closeHistory);
+    histScrim.addEventListener("click", closeHistory);
+    document.getElementById("logout").addEventListener("click", logout);
+
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && !histModal.hidden) closeHistory();
+    });
+
+    function resetView() {
+        if (timer) { clearInterval(timer); timer = null; }
+        chain.innerHTML = "";
+        logBody.innerHTML = "";
+        logWrap.hidden = true;
+        logBody.hidden = true;
+        logToggle.classList.remove("open");
+        statusEl.hidden = true;
+        statusEl.className = "run-status";
+        planErr.textContent = "";
+        lastSteps = {};
+        lastEventCount = 0;
+        readOnly = false;
+    }
+
+    // ---- mock engine ----
+    // mirrors the proven demo task from the project bible
+    const MOCK_STEPS = [
+        { step_id: "s1", tool_name: "notes::add_note", tool_args: { note: "Deploy complete" } },
+        { step_id: "s2", tool_name: "filesystem::write_file", tool_args: { path: "status.txt", content: "System operational" } },
+    ];
+
+    function mockRun(task) {
+        // timeline: queued -> planning -> s1 running -> s1 ok -> s2 running -> s2 ok
+        const steps = MOCK_STEPS.map(function (s) {
+            return Object.assign({}, s, { status: "PENDING" });
+        });
+        const events = [];
+        const id = "mock-" + Date.now();
+
+        saveRun({ workflow_id: id, task: task, status: "PENDING" });
+
+        setStatus("PLANNING", "", true);
+
+        const script = [
+            [900, function () {
+                setStatus("QUEUED \u00b7 waiting for worker", "", true);
+                renderSteps(steps);
+            }],
+            [1800, function () {
+                steps[0].status = "RUNNING";
+                events.push({ event_type: "STEP_STARTED", step_id: "s1", created_at: new Date() });
+                setStatus("EXECUTING \u00b7 1 of 2", "", true);
+                renderSteps(steps); renderEvents(events);
+            }],
+            [3400, function () {
+                steps[0].status = "SUCCEEDED";
+                events.push({ event_type: "STEP_SUCCEEDED", step_id: "s1", created_at: new Date() });
+                renderSteps(steps); renderEvents(events);
+            }],
+            [4200, function () {
+                steps[1].status = "RUNNING";
+                events.push({ event_type: "STEP_STARTED", step_id: "s2", created_at: new Date() });
+                setStatus("EXECUTING \u00b7 2 of 2", "", true);
+                renderSteps(steps); renderEvents(events);
+            }],
+            [6000, function () {
+                steps[1].status = "SUCCEEDED";
+                events.push({ event_type: "STEP_SUCCEEDED", step_id: "s2", created_at: new Date() });
+                renderSteps(steps); renderEvents(events);
+                setStatus("COMPLETED", "done", false);
+                updateRun(id, "COMPLETED", { steps: steps, events: events });
+                setBusy(false);
+            }],
+        ];
+
+        script.forEach(function (pair) { setTimeout(pair[1], pair[0]); });
+    }
+
+    // ---- real api ----
+    async function realRun(task) {
+        let id;
+        try {
+            const res = await api("/workflows", {
+                method: "POST",
+                body: JSON.stringify({ task: task }),
+            });
+
+            if (res.status === 422) {
+                const b = await res.json().catch(function () { return {}; });
+                planErr.textContent = b.detail || "Could not generate a valid plan.";
+                setBusy(false);
+                statusEl.hidden = true;
+                return;
+            }
+            if (!res.ok) {
+                const b = await res.json().catch(function () { return {}; });
+                planErr.textContent = b.detail || ("Request failed (" + res.status + ")");
+                setBusy(false);
+                statusEl.hidden = true;
+                return;
+            }
+
+            const data = await res.json();
+            id = data.workflow_id;
+            saveRun({ workflow_id: id, task: task, status: "PENDING" });
+        } catch (e) {
+            planErr.textContent = "Network error. Is the API running?";
+            setBusy(false);
+            statusEl.hidden = true;
+            return;
+        }
+
+        setStatus("QUEUED \u00b7 waiting for worker", "", true);
+        poll(id);
+        timer = setInterval(function () { poll(id); }, POLL_MS);
+    }
+
+    async function poll(id) {
+        try {
+            const [wRes, eRes] = await Promise.all([
+                api("/workflows/" + id),
+                api("/workflows/" + id + "/events"),
+            ]);
+            if (!wRes.ok) return;
+
+            const w = await wRes.json();
+            const events = eRes.ok ? await eRes.json() : [];
+
+            dropReconnect();
+            renderSteps(w.steps || []);
+            renderEvents(events);
+
+            const steps = w.steps || [];
+            const done = steps.filter(function (s) {
+                return (s.status || "").toUpperCase() === "SUCCEEDED";
+            }).length;
+            const running = steps.some(function (s) {
+                return (s.status || "").toUpperCase() === "RUNNING";
+            });
+
+            const ws = (w.status || "").toUpperCase();
+
+            if (ws === "COMPLETED") {
+                setStatus("COMPLETED", "done", false);
+                stop(id, "COMPLETED", { steps: steps, events: events });
+            } else if (ws === "FAILED") {
+                setStatus("FAILED", "fail", false);
+                stop(id, "FAILED", { steps: steps, events: events });
+            } else if (running || done > 0) {
+                setStatus("EXECUTING \u00b7 " + (done + (running ? 1 : 0)) + " of " + steps.length, "", true);
+            } else {
+                setStatus("QUEUED \u00b7 waiting for worker", "", true);
+            }
+        } catch (e) {
+            showReconnect();
+        }
+    }
+
+    function stop(id, status, snapshot) {
+        if (timer) { clearInterval(timer); timer = null; }
+        updateRun(id, status, snapshot);
+        setBusy(false);
+    }
+
+    function showReconnect() {
+        if (document.getElementById("recon")) return;
+        const p = document.createElement("p");
+        p.id = "recon";
+        p.className = "reconnect";
+        p.textContent = "reconnecting...";
+        chain.parentNode.insertBefore(p, chain.nextSibling);
+    }
+    function dropReconnect() {
+        const p = document.getElementById("recon");
+        if (p) p.remove();
+    }
+
+    // submit
+    function submit() {
+        if (busy) return;
+        const task = input.value.trim();
+        planErr.textContent = "";
+        if (!task) { input.focus(); return; }
+
+        resetView();
+        setBusy(true);
+        setStatus("PLANNING", "", true);
+
+        if (USE_MOCK) mockRun(task);
+        else realRun(task);
+    }
+
+    runBtn.addEventListener("click", submit);
+    input.addEventListener("keydown", function (e) {
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); submit(); }
+    });
+
+    // init
+    if (requireAuth()) {
+        showEmail();
+        renderHistory();
+        grow();
+        input.focus();
+    }
+})();

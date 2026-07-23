@@ -33,9 +33,8 @@ Thumbs.db
 
 .python-version
 
-.config.mcp-server.yaml
+config/mcp-servers.yaml
 
-.tests
 
 #project documentation (local only)
 PROJECT_BIBLE.pdf
@@ -47,3 +46,5 @@ scratch_plan_demo.py
 status.txt
 test.txt
 scratch_get_token.py
+
+ui/config.js

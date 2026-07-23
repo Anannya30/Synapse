@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SYNAPSE — Dashboard</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&display=swap"
+        rel="stylesheet" />
+
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body class="dash">
+    <!-- dot grid -->
+    <div class="dotgrid" aria-hidden="true"></div>
+
+    <!-- history panel -->
+    <div class="hist-modal" id="history-modal" hidden>
+        <div class="hist-backdrop" id="history-scrim"></div>
+        <aside class="history" id="history" role="dialog" aria-modal="true" aria-label="Run history">
+            <div class="history-head">
+                <span class="history-title">HISTORY</span>
+                <button class="history-close" id="history-close" type="button"
+                    aria-label="Close history">&#10005;</button>
+            </div>
+            <div class="history-list" id="history-list"></div>
+        </aside>
+    </div>
+    <!-- header -->
+    <header class="dash-head">
+        <a class="brand" href="landing.html" aria-label="SYNAPSE home">
+            <span class="glyph" aria-hidden="true">
+                <i></i><i></i><i></i>
+                <i></i><i></i><i></i>
+                <i></i><i></i><i></i>
+            </span>
+            <span class="dash-mark">SYN<span class="fire">A</span>PSE</span>
+        </a>
+
+        <div class="nav-center">
+            <button class="hist-toggle" id="history-toggle" type="button" aria-label="Toggle history">
+                <span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="hist-word">HISTORY</span>
+            </button>
+        </div>
+
+        <div class="head-right">
+            <button class="link-quiet" id="logout" type="button">log out</button>
+        </div>
+    </header>
+
+    <!-- main -->
+    <main class="dash-main">
+        <p class="section-label">WHAT SHOULD THE AGENTS DO?</p>
+
+        <!-- prompt -->
+        <div class="prompt-box" id="prompt-box">
+            <textarea id="task-input" rows="1" placeholder="Describe a task..."
+                aria-label="Task description"></textarea>
+
+            <div class="prompt-foot">
+                <span class="prompt-meta" id="prompt-meta">describe what you want &middot; AI executes</span>
+                <button class="btn-run" id="run-btn" type="button">
+                    <span id="run-text">RUN</span>
+                    <span class="arrow" aria-hidden="true">&rarr;</span>
+                </button>
+            </div>
+        </div>
+
+        <p class="plan-error" id="plan-error" role="alert"></p>
+
+        <!-- status -->
+        <p class="run-status" id="run-status" hidden>
+            <span class="sdot" id="status-dot"></span>
+            <span id="status-text"></span>
+        </p>
+
+        <!-- steps -->
+        <div class="chain" id="chain"></div>
+
+        <!-- event log -->
+        <div class="log-wrap" id="log-wrap" hidden>
+            <button class="log-toggle" id="log-toggle" type="button" aria-expanded="false">
+                <span class="caret">&#9662;</span> event log
+            </button>
+            <div class="log-body" id="log-body" hidden></div>
+        </div>
+
+        <div class="sr-only" aria-live="polite" id="live-region"></div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="dashboard.js"></script>
+</body>
+
+</html>

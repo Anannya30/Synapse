@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from google.genai import errors as genai_errors
 from services.api.auth import require_user
+from fastapi.middleware.cors import CORSMiddleware
 
 from dotenv import load_dotenv
 load_dotenv(override=True)
@@ -45,6 +46,12 @@ async def lifespan(app: FastAPI):#code which should run once at startup and once
     yield#everything above yeild runs at startup and after that runs at shutdown basically yeild -- pause ere and let server handle requests as long as it is alive
 
 app = FastAPI(lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],#for now while working locally will narrow it down while deploying
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
 @app.get("/health")
 async def health() -> dict:
