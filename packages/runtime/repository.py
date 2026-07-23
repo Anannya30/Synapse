@@ -234,3 +234,12 @@ class WorkflowRepository: #handles all database operations for workflow executio
             .order_by(WorkflowEvent.created_at , WorkflowEvent.id)
         )
         return list(result.scalars())
+
+    async def list_workflows(self, user_id, limit: int = 50) -> list[Workflow]:
+        result = await self.session.execute(
+            select(Workflow)
+            .where(Workflow.user_id == user_id)
+            .order_by(Workflow.created_at.desc())
+            .limit(limit)
+        )
+        return list(result.scalars())

@@ -79,9 +79,27 @@ async def create_workflow(body: CreateWorkflowRequest, session: AsyncSession = D
         )
 
     repository = WorkflowRepository(session)
-    workflow_id = await plan_to_workflow(plan, repository , user_id)
+    workflow_id = await plan_to_workflow(plan, repository , user_id , body.task)
 
     return {"workflow_id": str(workflow_id), "status": "PENDING"}
+
+@app.get("/workflows")
+async def list_workflows(
+    session: AsyncSession = Depends(get_session),
+    user_id: str = Depends(require_user),
+) -> list[dict]:
+    repository = WorkflowRepository(session)
+    workflows = await repository.list_workflows(user_id)
+
+    return [
+        {
+            "workflow_id": str(w.id),
+            "status": w.status,
+            "task": w.task,
+            "created_at": w.created_at.isoformat(),
+        }
+        for w in workflows
+    ]
 
 @app.get("/workflows/{workflow_id}")
 async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_session) , user_id: str = Depends(require_user))->dict : 

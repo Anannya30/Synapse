@@ -78,5 +78,9 @@
         getEvents: function (id) {
             return request("/workflows/" + id + "/events");
         },
+
+        listWorkflows: function () {
+            return request("/workflows");
+        },
     };
 })();

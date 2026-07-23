@@ -67,6 +67,11 @@ class Workflow(Base):
         cascade="all, delete-orphan",
     )
 
+    task : Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
 class WorkflowStep(Base):
     __tablename__ = "workflow_steps"
 
