@@ -205,7 +205,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
                 Workflow.user_id == user_id,
             )
         )
-        workflow = result.scalar_one_or_none()
+        workflow = result.scalars().first()
         if workflow is None:
             return None, []
 

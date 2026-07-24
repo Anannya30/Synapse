@@ -115,6 +115,8 @@ async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_ses
                 "step_id": step.step_id,
                 "status": step.status,
                 "tool_name": step.tool_name,
+                "tool_args": step.tool_args,
+                "error": step.error,
             }
             for step in steps
         ]
@@ -124,6 +126,8 @@ async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_ses
 async def get_workflow_events(workflow_id : str , session : AsyncSession = Depends(get_session), user_id: str = Depends(require_user))->list[dict]:
     repository = WorkflowRepository(session)
     events = await repository.get_events(workflow_id , user_id)
+    if events is None:
+        raise HTTPException(status_code=404, detail="workflow not found")
 
     return [
         {

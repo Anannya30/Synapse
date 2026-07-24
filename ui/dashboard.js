@@ -2,10 +2,10 @@
     "use strict";
 
     // flip to false to use the real API
-    const USE_MOCK = true;
+    const USE_MOCK = false;
 
     const cfg = window.SYNAPSE_CONFIG || {};
-    const API = (cfg.API_BASE || "").replace(/\/+$/, "");
+    const API = (cfg.API_BASE_URL || "http://localhost:8000").replace(/\/+$/, "");
     const POLL_MS = 2500;
 
     // elements
@@ -36,7 +36,6 @@
     function token() { return localStorage.getItem("synapse_token"); }
 
     function requireAuth() {
-        if (USE_MOCK) return true;
         if (!token()) { window.location.href = "landing.html"; return false; }
         return true;
     }
@@ -48,7 +47,6 @@
 
     // show email from stored jwt
     function showEmail() {
-        if (!USE_MOCK) return;
         const t = token();
         if (!t) return;
         try {
@@ -207,11 +205,6 @@
         logToggle.setAttribute("aria-expanded", String(open));
     });
 
-    // history (localStorage for now — swap this fn for GET /workflows later)
-    function loadHistory() {
-        try { return JSON.parse(localStorage.getItem("synapse_runs") || "[]"); }
-        catch (e) { return []; }
-    }
     function saveRun(entry) {
         const list = loadHistory();
         list.unshift(entry);
@@ -230,8 +223,18 @@
         renderHistory();
     }
 
-    function renderHistory() {
-        const list = loadHistory();
+    async function fetchHistory() {
+        try {
+            const res = await api("/workflows");
+            if (!res.ok) return [];
+            return await res.json();
+        } catch (e) {
+            return [];
+        }
+    }
+
+    async function renderHistory() {
+        const list = await fetchHistory();
         histList.innerHTML = "";
         if (!list.length) {
             const p = document.createElement("p");
@@ -257,30 +260,21 @@
 
             const t = document.createElement("span");
             t.className = "htext";
-            t.textContent = r.task;
+            t.textContent = r.task || "(untitled run)";
 
             const open = document.createElement("span");
             open.className = "hist-open";
             open.textContent = "view \u2192";
 
             b.appendChild(d); b.appendChild(t); b.appendChild(open);
-            b.addEventListener("click", function () { replay(r); });
+            b.addEventListener("click", function () { openRun(r); });
             wrap.appendChild(b);
 
-            // step + time summary
-            const snap = r.snapshot;
             const meta = document.createElement("div");
             meta.className = "hist-meta";
-            const bits = [];
-            bits.push((r.status || "PENDING").toLowerCase());
-            if (snap && snap.steps) {
-                const ok = snap.steps.filter(function (s) {
-                    return (s.status || "").toUpperCase() === "SUCCEEDED";
-                }).length;
-                bits.push(ok + "/" + snap.steps.length + " steps");
-            }
-            if (r.finished_at) {
-                bits.push(new Date(r.finished_at).toLocaleString([], {
+            const bits = [st];
+            if (r.created_at) {
+                bits.push(new Date(r.created_at).toLocaleString([], {
                     month: "short", day: "numeric",
                     hour: "2-digit", minute: "2-digit", hour12: false
                 }));
@@ -291,39 +285,43 @@
             histList.appendChild(wrap);
         });
     }
-
-    function replay(run) {
+    async function openRun(run) {
         closeHistory();
         resetView();
-        input.value = run.task;
+        input.value = run.task || "";
         grow();
         readOnly = true;
 
-        const snap = run.snapshot;
-        if (!snap) {
-            planErr.textContent = "No saved detail for this run.";
-            return;
+        try {
+            const [wRes, eRes] = await Promise.all([
+                api("/workflows/" + run.workflow_id),
+                api("/workflows/" + run.workflow_id + "/events"),
+            ]);
+            const w = wRes.ok ? await wRes.json() : null;
+            const events = eRes.ok ? await eRes.json() : [];
+
+            if (!w) { planErr.textContent = "Could not load that run."; return; }
+
+            renderSteps(w.steps || []);
+            renderEvents(events);
+
+            if (events.length) {
+                logWrap.hidden = false;
+                logBody.hidden = false;
+                logToggle.classList.add("open");
+                logToggle.setAttribute("aria-expanded", "true");
+            }
+
+            const s = (w.status || "").toUpperCase();
+            setStatus(
+                s === "COMPLETED" ? "COMPLETED" : s === "FAILED" ? "FAILED" : "QUEUED",
+                s === "COMPLETED" ? "done" : s === "FAILED" ? "fail" : "",
+                false
+            );
+        } catch (e) {
+            planErr.textContent = "Could not load that run.";
         }
-
-        renderSteps(snap.steps || []);
-        renderEvents(snap.events || []);
-
-        // open the log so the result is visible immediately
-        if ((snap.events || []).length) {
-            logWrap.hidden = false;
-            logBody.hidden = false;
-            logToggle.classList.add("open");
-            logToggle.setAttribute("aria-expanded", "true");
-        }
-
-        const s = (run.status || "").toUpperCase();
-        setStatus(
-            s === "COMPLETED" ? "COMPLETED" : s === "FAILED" ? "FAILED" : "QUEUED",
-            s === "COMPLETED" ? "done" : s === "FAILED" ? "fail" : "",
-            false
-        );
     }
-
     function openHistory() {
         renderHistory();
         histModal.hidden = false;
@@ -359,62 +357,7 @@
         lastEventCount = 0;
         readOnly = false;
     }
-
-    // ---- mock engine ----
-    // mirrors the proven demo task from the project bible
-    const MOCK_STEPS = [
-        { step_id: "s1", tool_name: "notes::add_note", tool_args: { note: "Deploy complete" } },
-        { step_id: "s2", tool_name: "filesystem::write_file", tool_args: { path: "status.txt", content: "System operational" } },
-    ];
-
-    function mockRun(task) {
-        // timeline: queued -> planning -> s1 running -> s1 ok -> s2 running -> s2 ok
-        const steps = MOCK_STEPS.map(function (s) {
-            return Object.assign({}, s, { status: "PENDING" });
-        });
-        const events = [];
-        const id = "mock-" + Date.now();
-
-        saveRun({ workflow_id: id, task: task, status: "PENDING" });
-
-        setStatus("PLANNING", "", true);
-
-        const script = [
-            [900, function () {
-                setStatus("QUEUED \u00b7 waiting for worker", "", true);
-                renderSteps(steps);
-            }],
-            [1800, function () {
-                steps[0].status = "RUNNING";
-                events.push({ event_type: "STEP_STARTED", step_id: "s1", created_at: new Date() });
-                setStatus("EXECUTING \u00b7 1 of 2", "", true);
-                renderSteps(steps); renderEvents(events);
-            }],
-            [3400, function () {
-                steps[0].status = "SUCCEEDED";
-                events.push({ event_type: "STEP_SUCCEEDED", step_id: "s1", created_at: new Date() });
-                renderSteps(steps); renderEvents(events);
-            }],
-            [4200, function () {
-                steps[1].status = "RUNNING";
-                events.push({ event_type: "STEP_STARTED", step_id: "s2", created_at: new Date() });
-                setStatus("EXECUTING \u00b7 2 of 2", "", true);
-                renderSteps(steps); renderEvents(events);
-            }],
-            [6000, function () {
-                steps[1].status = "SUCCEEDED";
-                events.push({ event_type: "STEP_SUCCEEDED", step_id: "s2", created_at: new Date() });
-                renderSteps(steps); renderEvents(events);
-                setStatus("COMPLETED", "done", false);
-                updateRun(id, "COMPLETED", { steps: steps, events: events });
-                setBusy(false);
-            }],
-        ];
-
-        script.forEach(function (pair) { setTimeout(pair[1], pair[0]); });
-    }
-
-    // ---- real api ----
+    //real api
     async function realRun(task) {
         let id;
         try {
@@ -440,7 +383,6 @@
 
             const data = await res.json();
             id = data.workflow_id;
-            saveRun({ workflow_id: id, task: task, status: "PENDING" });
         } catch (e) {
             planErr.textContent = "Network error. Is the API running?";
             setBusy(false);
@@ -496,8 +438,8 @@
 
     function stop(id, status, snapshot) {
         if (timer) { clearInterval(timer); timer = null; }
-        updateRun(id, status, snapshot);
         setBusy(false);
+        renderHistory();
     }
 
     function showReconnect() {
@@ -523,9 +465,7 @@
         resetView();
         setBusy(true);
         setStatus("PLANNING", "", true);
-
-        if (USE_MOCK) mockRun(task);
-        else realRun(task);
+        realRun(task);
     }
 
     runBtn.addEventListener("click", submit);
