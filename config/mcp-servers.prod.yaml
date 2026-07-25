@@ -7,3 +7,10 @@ servers:
     args:
       - servers/filesystem_server.py
     max_connections: 1
+    health_check_interval: 30
+
+  notes:
+    transport: stdio
+    command: python
+    args:
+      - servers/notes_server.py

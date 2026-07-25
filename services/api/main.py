@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from google.genai import errors as genai_errors
 from services.api.auth import require_user
 from fastapi.middleware.cors import CORSMiddleware
+import os
 
 from dotenv import load_dotenv
 load_dotenv(override=True)
@@ -34,7 +35,8 @@ async def build_catalog(registry:ServerRegistry , gateway:MCPGateway) ->list[dic
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):#code which should run once at startup and once at shutdown
-    registry = ServerRegistry("config/mcp-servers.yaml")
+    registry = ServerRegistry(os.getenv("MCP_SERVERS_PATH", "config/mcp-servers.yaml"))
+    registry.load()
     registry.load()
     gateway = MCPGateway(registry)
 
