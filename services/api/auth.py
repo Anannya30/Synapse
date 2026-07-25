@@ -4,7 +4,7 @@ from fastapi import Header, HTTPException
 from packages.shared.config import config
 #jwt secret key = header + payload + signature
 
-_jwks_client: PyJWKClient | None = None #PyJWKClient --> catches the private key usinf the public key in ES256
+_jwks_client: PyJWKClient | None = None #PyJWKClient --> caches the private key using the public key in ES256
 def _get_jwks_client() -> PyJWKClient:
     global _jwks_client
     if _jwks_client is None:

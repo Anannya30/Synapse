@@ -1011,6 +1011,21 @@ body.modal-open {
   word-break: break-word;
 }
 
+.step-output {
+  margin: 8px 0 0 17px;
+  padding: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  background: #0e0e0e;
+  border: 1px solid #171717;
+  border-radius: 6px;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .step-err {
   margin: 6px 0 0 17px;
   font-size: 13px;

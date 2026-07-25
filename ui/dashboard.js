@@ -145,6 +145,14 @@
                 a.textContent = JSON.stringify(s.tool_args);
                 card.appendChild(a);
             }
+            if (status === "succeeded" && s.output) {
+                const o = document.createElement("div");
+                o.className = "step-output";
+                o.textContent = typeof s.output === "string"
+                    ? s.output
+                    : JSON.stringify(s.output, null, 2);
+                card.appendChild(o);
+            }
 
             if (status === "failed" && s.error) {
                 const e = document.createElement("div");

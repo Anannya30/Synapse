@@ -1,4 +1,5 @@
 import asyncio
+import os
 from mcp.client.session import ClientSession
 from mcp.client.stdio import stdio_client
 from mcp.client.stdio import StdioServerParameters
@@ -22,11 +23,21 @@ class MCPSessionManager:
 
             if not self.config.command:
                 raise ValueError("Missing command for stdio MCP server")
+            env = dict(os.environ)
+            for var_name in self.config.env:
+                value = os.getenv(var_name)
+                if value is None:
+                    raise ValueError(
+                        f"MCP server '{self.config.name}' needs env var '{var_name}', "
+                        "but it is not set in the environment/.env"
+                    )
+                env[var_name] = value
+
             params = StdioServerParameters(
                 command=self.config.command,
-                args=self.config.args
+                args=self.config.args,
+                env=env,
             )
-
             self._stdio_ctx = stdio_client(params)
             reader, writer = await self._stdio_ctx.__aenter__()
 

@@ -16,7 +16,7 @@ from packages.gateway_core.validator import PlanValidator , PlanningError
 from packages.runtime.bridge import plan_to_workflow
 from packages.runtime.database import get_session
 from packages.runtime.repository import WorkflowRepository
-
+from services.api.worker_runner import ensure_running
 
 async def build_catalog(registry:ServerRegistry , gateway:MCPGateway) ->list[dict]:
     catalog = []
@@ -40,10 +40,12 @@ async def lifespan(app: FastAPI):#code which should run once at startup and once
 
     app.state.gateway = gateway
     app.state.catalog = await build_catalog(registry , gateway)
+    print("CATALOG COUNT:", len(app.state.catalog))         
+    print([t["name"] for t in app.state.catalog]) 
     app.state.planner = Planner()
     app.state.validator = PlanValidator()
 
-    yield#everything above yeild runs at startup and after that runs at shutdown basically yeild -- pause ere and let server handle requests as long as it is alive
+    yield#everything above yeild runs at startup and after that runs at shutdown basically yield -- pause here and let server handle requests as long as it is alive
 
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(
@@ -80,6 +82,7 @@ async def create_workflow(body: CreateWorkflowRequest, session: AsyncSession = D
 
     repository = WorkflowRepository(session)
     workflow_id = await plan_to_workflow(plan, repository , user_id , body.task)
+    ensure_running(app.state.gateway)
 
     return {"workflow_id": str(workflow_id), "status": "PENDING"}
 
@@ -117,6 +120,7 @@ async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_ses
                 "tool_name": step.tool_name,
                 "tool_args": step.tool_args,
                 "error": step.error,
+                "output": step.output, 
             }
             for step in steps
         ]

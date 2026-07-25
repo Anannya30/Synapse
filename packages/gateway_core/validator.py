@@ -28,7 +28,7 @@ class PlanValidator:
             for dependency in step.depends_on:
                 if dependency not in step_ids:
                     raise PlanningError(
-                        f"Unkown dependency '{dependency}' in step '{step.id}'."
+                        f"Unknown dependency '{dependency}' in step '{step.id}'."
                     )
                 
     def validate_no_cycles(self, plan: WorkflowPlan) -> None: #Raise PlanningError if there is a cycle in step dependencies.

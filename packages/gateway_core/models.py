@@ -12,6 +12,7 @@ class MCPServerConfig(BaseModel):
 
     command: str | None = None
     args: list[str] = []
+    env: list[str] = []    
 
     url: str | None = None
 
