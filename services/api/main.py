@@ -37,7 +37,6 @@ async def build_catalog(registry:ServerRegistry , gateway:MCPGateway) ->list[dic
 async def lifespan(app: FastAPI):#code which should run once at startup and once at shutdown
     registry = ServerRegistry(os.getenv("MCP_SERVERS_PATH", "config/mcp-servers.yaml"))
     registry.load()
-    registry.load()
     gateway = MCPGateway(registry)
 
     app.state.gateway = gateway
