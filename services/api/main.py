@@ -1,3 +1,5 @@
+from dotenv import load_dotenv
+load_dotenv(override=True)
 from fastapi import FastAPI, Depends , HTTPException
 from contextlib import asynccontextmanager
 from pydantic import BaseModel
@@ -6,10 +8,6 @@ from google.genai import errors as genai_errors
 from services.api.auth import require_user
 from fastapi.middleware.cors import CORSMiddleware
 import os
-
-from dotenv import load_dotenv
-load_dotenv(override=True)
-
 from packages.gateway_core.gateway import MCPGateway
 from packages.gateway_core.planner import Planner
 from packages.gateway_core.registry import ServerRegistry
@@ -18,12 +16,21 @@ from packages.runtime.bridge import plan_to_workflow
 from packages.runtime.database import get_session
 from packages.runtime.repository import WorkflowRepository
 from services.api.worker_runner import ensure_running
+import logging 
+
+logger = logging.getLogger(__name__)
 
 async def build_catalog(registry:ServerRegistry , gateway:MCPGateway) ->list[dict]:
     catalog = []
     for server in registry.list_servers():
-        result = await gateway.list_tools(server)
-        for tool in result.tools:
+        try:
+            tools = await gateway.list_tools(server)
+        except Exception:
+            logger.exception(
+                "MCP server '%s' failed to start , skipping it's tools" , server
+            )
+            continue
+        for tool in tools:
             catalog.append(
                 {
                     "name" : f"{server}::{tool.name}",
@@ -31,6 +38,7 @@ async def build_catalog(registry:ServerRegistry , gateway:MCPGateway) ->list[dic
                     "input_schema": tool.inputSchema,
                 }
             )
+    logger.info("tool catalog builf: %d tools from %d servers", len(catalog) , len(registry.servers))
     return catalog
 
 @asynccontextmanager
@@ -58,7 +66,11 @@ app.add_middleware(
 
 @app.get("/health")
 async def health() -> dict:
-    return {"status" : "ok"}
+    return {
+        "status" : "ok",
+        "tools": len(app.state.catalog),
+    }
+    
 
 class CreateWorkflowRequest(BaseModel):
     task : str

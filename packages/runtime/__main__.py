@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import os
 from packages.gateway_core.gateway import MCPGateway
 from packages.gateway_core.registry import ServerRegistry
 from packages.runtime.database import SessionLocal
@@ -8,7 +9,9 @@ from packages.runtime.executor import StepExecutor
 from packages.runtime.worker import WorkflowWorker
 
 async def run_burst(timeout_seconds:int):
-    registry = ServerRegistry("config/mcp-servers.yaml")
+    registry = ServerRegistry(
+        os.getenv("MCP_SERVERS_PATH", "config/mcp-servers.yaml")
+    )
     registry.load()#loads server
     gateway = MCPGateway(registry)#builds gateway
 

@@ -199,25 +199,26 @@ class WorkflowRepository: #handles all database operations for workflow executio
         return len(steps)
     
     async def get_workflow_with_steps(self , workflow_id , user_id) -> tuple[Workflow | None , list[WorkflowStep]]:
-        result = await self.session.execute(
-            select(WorkflowStep).where(
-                WorkflowStep.workflow_id == workflow_id,
-                Workflow.user_id == user_id,
+        workflow = (
+            await self.session.execute(
+                select(Workflow).where(
+                    Workflow.id == workflow_id,
+                    Workflow.user_id == user_id,
+                )
             )
-        )
-        workflow = result.scalars().first()
+        ).scalar_one_or_none()
         if workflow is None:
-            return None, []
-
-        result = await self.session.execute(
-            select(WorkflowStep).where(
-                WorkflowStep.workflow_id == workflow_id
-            )
+            return None , []
+        steps = list(
+            (
+                await self.session.execute(
+                    select(WorkflowStep)
+                    .where(WorkflowStep.workflow_id == workflow_id)
+                    .order_by(WorkflowStep.created_at)   
+                )
+            ).scalars()
         )
-
-        steps = list(result.scalars())
         return workflow , steps
-    
     async def get_events(self , workflow_id , user_id) -> list[WorkflowEvent]:
         owner_check = await self.session.execute(
             select(Workflow.id).where(

@@ -38,6 +38,7 @@ class Planner:
             if not plan.steps:
                 raise PlanningError("Plan has no steps")
             validator.validate(plan , tools)
+            return plan
         except(json.JSONDecodeError , ValidationError , PlanningError) as e:
             error_message=str(e)
 
@@ -64,4 +65,4 @@ class Planner:
         except(json.JSONDecodeError , ValidationError , PlanningError) as e:
             raise PlanningError(
                 f"Could not generate a valid plan after one repair attempt: {e}"
-            )
+            ) from e 
