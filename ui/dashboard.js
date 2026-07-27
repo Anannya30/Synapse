@@ -36,7 +36,25 @@
     function detailText(d) {
         if (!d) return "";
         if (typeof d === "string") return d;
+        if (Array.isArray(d)) {
+            const msgs = d
+                .map(function (item) { return item && item.msg; })
+                .filter(function (msg) { return typeof msg === "string"; });
+            if (msgs.length) return msgs.join("; ");
+        }
         return JSON.stringify(d);
+    }
+
+    function outputText(out) {
+        if (!out) return "";
+        if (typeof out === "string") return out;
+        if (Array.isArray(out.content)) {
+            const parts = out.content
+                .map(function (block) { return block && block.text; })
+                .filter(function (text) { return typeof text === "string"; });
+            if (parts.length) return parts.join("\n");
+        }
+        return JSON.stringify(out, null, 2);
     }
 
     function requireAuth() {
@@ -150,12 +168,13 @@
                 card.appendChild(a);
             }
             if (status === "succeeded" && s.output) {
-                const o = document.createElement("div");
-                o.className = "step-output";
-                o.textContent = typeof s.output === "string"
-                    ? s.output
-                    : JSON.stringify(s.output, null, 2);
-                card.appendChild(o);
+                const text = outputText(s.output);
+                if (text) {
+                    const o = document.createElement("div");
+                    o.className = "step-output";
+                    o.textContent = text;
+                    card.appendChild(o);
+                }
             }
 
             if (status === "failed" && s.error) {

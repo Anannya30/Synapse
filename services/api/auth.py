@@ -18,8 +18,8 @@ def _get_jwks_client() -> PyJWKClient:
     return _jwks_client
 
 
-def require_user(authorization: str = Header(default=None))->str: #... means header is required 
-    if not authorization or not  authorization.startswith("Bearer "):
+def require_user(authorization: str | None = Header(default=None))->str:
+    if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401 , detail="Missing or malformed authorization header")
     
     token = authorization.removeprefix("Bearer ").strip()

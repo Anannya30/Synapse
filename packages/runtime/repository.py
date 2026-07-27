@@ -219,7 +219,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
             ).scalars()
         )
         return workflow , steps
-    async def get_events(self , workflow_id , user_id) -> list[WorkflowEvent]:
+    async def get_events(self , workflow_id , user_id) -> list[WorkflowEvent] | None:
         owner_check = await self.session.execute(
             select(Workflow.id).where(
                 Workflow.id == workflow_id,
@@ -227,7 +227,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
             )
         )
         if owner_check.scalar_one_or_none() is None:
-            return []
+            return None
         
         result = await self.session.execute(
             select(WorkflowEvent)

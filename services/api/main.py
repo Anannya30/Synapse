@@ -17,7 +17,8 @@ from packages.runtime.database import get_session
 from packages.runtime.repository import WorkflowRepository
 from services.api.worker_runner import ensure_running
 from starlette.concurrency import run_in_threadpool
-import logging 
+from uuid import UUID
+import logging
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,12 @@ async def lifespan(app: FastAPI):#code which should run once at startup and once
 
     yield#everything above yeild runs at startup and after that runs at shutdown basically yield -- pause here and let server handle requests as long as it is alive
 
+    for server_name , manager in gateway.sessions.items():
+        try:
+            await manager.close()
+        except Exception:
+            logger.warning("MCP server '%s' did not shut down cleanly" , server_name)
+
 app = FastAPI(lifespan=lifespan)
 ALLOWED_ORIGINS= [
     origin.strip()
@@ -71,11 +78,17 @@ app.add_middleware(
 
 @app.get("/health")
 async def health() -> dict:
+    tool_count = len(getattr(app.state, "catalog", []))
+    if tool_count == 0:
+        raise HTTPException(
+            status_code=503,
+            detail="No MCP tools available; the gateway cannot execute any workflow",
+        )
     return {
         "status" : "ok",
-        "tools": len(app.state.catalog),
+        "tools": tool_count,
     }
-    
+
 
 class CreateWorkflowRequest(BaseModel):
     task : str
@@ -134,10 +147,16 @@ async def list_workflows(
         for w in workflows
     ]
 
+def _parse_workflow_id(workflow_id: str) -> UUID:
+    try:
+        return UUID(workflow_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="workflow is not found")
+
 @app.get("/workflows/{workflow_id}")
-async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_session) , user_id: str = Depends(require_user))->dict : 
+async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_session) , user_id: str = Depends(require_user))->dict :
     repository = WorkflowRepository(session)
-    workflow , steps = await repository.get_workflow_with_steps(workflow_id , user_id)
+    workflow , steps = await repository.get_workflow_with_steps(_parse_workflow_id(workflow_id) , user_id)
 
     if workflow is None:
         raise HTTPException(status_code=404 , detail="workflow is not found")
@@ -159,7 +178,7 @@ async def get_workflow(workflow_id : str,session: AsyncSession = Depends(get_ses
 @app.get("/workflows/{workflow_id}/events")
 async def get_workflow_events(workflow_id : str , session : AsyncSession = Depends(get_session), user_id: str = Depends(require_user))->list[dict]:
     repository = WorkflowRepository(session)
-    events = await repository.get_events(workflow_id , user_id)
+    events = await repository.get_events(_parse_workflow_id(workflow_id) , user_id)
     if events is None:
         raise HTTPException(status_code=404, detail="workflow not found")
 

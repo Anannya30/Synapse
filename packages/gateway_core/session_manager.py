@@ -1,9 +1,16 @@
 import asyncio
 import os
+import anyio
 from mcp.client.session import ClientSession
 from mcp.client.stdio import stdio_client
 from mcp.client.stdio import StdioServerParameters
 from .models import MCPServerConfig
+
+DEAD_SESSION_ERRORS = (
+    anyio.BrokenResourceError,
+    anyio.ClosedResourceError,
+    anyio.EndOfStream,
+)
 
 #maintains one stable MP connection (session) so there is no need of reconnecting every time 
 #session manager makes sure that connection created once is reused for many calls as repeated initialization takes a lot of time 
@@ -50,17 +57,39 @@ class MCPSessionManager:
 
             self.session = session #storing the session
 
-    async def list_tools(self):
-        if self.session is None:
+    async def _reconnect(self) -> ClientSession:
+        async with self._lock:
+            self.session = None
+            self._session_ctx = None
+            self._stdio_ctx = None
+        await self.connect()
+        session = self.session
+        if session is None:
+            raise RuntimeError(
+                f"MCP server '{self.config.name}' is unavailable after reconnect"
+            )
+        return session
+
+    async def _run(self, operation):
+        session = self.session
+        if session is None:
             await self.connect()
-        assert self.session is not None
-        return await self.session.list_tools()
+            session = self.session
+        if session is None:
+            raise RuntimeError(
+                f"MCP server '{self.config.name}' is unavailable"
+            )
+        try:
+            return await operation(session)
+        except DEAD_SESSION_ERRORS:
+            session = await self._reconnect()
+            return await operation(session)
+
+    async def list_tools(self):
+        return await self._run(lambda session: session.list_tools())
 
     async def call_tool(self, tool: str, args: dict):
-        if self.session is None:
-            await self.connect()
-        assert self.session is not None
-        return await self.session.call_tool(tool, args)
+        return await self._run(lambda session: session.call_tool(tool, args))
 
     async def close(self):
         async with self._lock:

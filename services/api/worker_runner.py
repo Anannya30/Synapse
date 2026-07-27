@@ -23,7 +23,7 @@ async def loop(gateway: MCPGateway):
     idle_passes = 0
     passes = 0
     try:
-        while idle_passes < IDLE_PASSES_BEFORE_STOP<MAX_PASSES:
+        while idle_passes < IDLE_PASSES_BEFORE_STOP and passes < MAX_PASSES:
             passes +=1
             try:
                 async with SessionLocal() as session:
