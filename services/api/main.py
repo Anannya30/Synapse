@@ -16,6 +16,7 @@ from packages.runtime.bridge import plan_to_workflow
 from packages.runtime.database import get_session
 from packages.runtime.repository import WorkflowRepository
 from services.api.worker_runner import ensure_running
+from starlette.concurrency import run_in_threadpool
 import logging 
 
 logger = logging.getLogger(__name__)
@@ -24,12 +25,13 @@ async def build_catalog(registry:ServerRegistry , gateway:MCPGateway) ->list[dic
     catalog = []
     for server in registry.list_servers():
         try:
-            tools = await gateway.list_tools(server)
+            result = await gateway.list_tools(server)
         except Exception:
             logger.exception(
                 "MCP server '%s' failed to start , skipping it's tools" , server
             )
             continue
+        tools = getattr(result, "tools", result) 
         for tool in tools:
             catalog.append(
                 {
@@ -79,7 +81,7 @@ class CreateWorkflowRequest(BaseModel):
 async def create_workflow(body: CreateWorkflowRequest, session: AsyncSession = Depends(get_session) , user_id: str = Depends(require_user)) -> dict:
     catalog = app.state.catalog
     try:
-        plan = app.state.planner.generate_valid_plan(body.task, catalog, app.state.validator)
+        plan = await run_in_threadpool(app.state.planner.generate_valid_plan , body.task , catalog , app.state.validator)
     except PlanningError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except genai_errors.ClientError as e:
