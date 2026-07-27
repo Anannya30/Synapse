@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Config(BaseSettings):
     LLM_PROVIDER: str = "gemini"
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-2.5-flash-lite"
     GEMINI_API_KEY: str
     LOG_LEVEL: str = "DEBUG"
     DATABASE_URL: str

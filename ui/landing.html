@@ -109,14 +109,48 @@
 
           <div class="field">
             <label for="password">password</label>
-            <input type="password" id="password" name="password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
-              autocomplete="current-password" />
+            <div class="pw-wrap">
+              <input type="password" id="password" name="password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
+                autocomplete="current-password" />
+              <button class="pw-toggle" type="button" data-target="password" aria-label="Show password"
+                aria-pressed="false">
+                <svg class="eye-open" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                  stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1.8 12S5.4 5.4 12 5.4 22.2 12 22.2 12 18.6 18.6 12 18.6 1.8 12 1.8 12Z" />
+                  <circle cx="12" cy="12" r="3.2" />
+                </svg>
+                <svg class="eye-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                  stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9.9 5.6A9.6 9.6 0 0 1 12 5.4c6.6 0 10.2 6.6 10.2 6.6a17 17 0 0 1-3.3 4.1" />
+                  <path d="M6.4 6.7A17 17 0 0 0 1.8 12S5.4 18.6 12 18.6a9.8 9.8 0 0 0 4-.8" />
+                  <path d="M9.7 9.7a3.2 3.2 0 0 0 4.5 4.5" />
+                  <path d="M3 3l18 18" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           <div class="field" id="confirm-field" hidden>
             <label for="confirm">confirm password</label>
-            <input type="password" id="confirm" name="confirm" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
-              autocomplete="new-password" />
+            <div class="pw-wrap">
+              <input type="password" id="confirm" name="confirm" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
+                autocomplete="new-password" />
+              <button class="pw-toggle" type="button" data-target="confirm" aria-label="Show password"
+                aria-pressed="false">
+                <svg class="eye-open" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                  stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1.8 12S5.4 5.4 12 5.4 22.2 12 22.2 12 18.6 18.6 12 18.6 1.8 12 1.8 12Z" />
+                  <circle cx="12" cy="12" r="3.2" />
+                </svg>
+                <svg class="eye-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                  stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9.9 5.6A9.6 9.6 0 0 1 12 5.4c6.6 0 10.2 6.6 10.2 6.6a17 17 0 0 1-3.3 4.1" />
+                  <path d="M6.4 6.7A17 17 0 0 0 1.8 12S5.4 18.6 12 18.6a9.8 9.8 0 0 0 4-.8" />
+                  <path d="M9.7 9.7a3.2 3.2 0 0 0 4.5 4.5" />
+                  <path d="M3 3l18 18" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           <button class="btn-primary" id="submit-btn" type="submit">

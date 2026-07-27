@@ -42,6 +42,28 @@
         msgEl.classList.toggle("ok", !!ok);
     }
 
+    // password reveal
+    const pwToggles = Array.prototype.slice.call(document.querySelectorAll(".pw-toggle"));
+
+    function setReveal(btn, on) {
+        const input = document.getElementById(btn.getAttribute("data-target"));
+        if (!input) return;
+        input.type = on ? "text" : "password";
+        btn.classList.toggle("on", on);
+        btn.setAttribute("aria-pressed", String(on));
+        btn.setAttribute("aria-label", on ? "Hide password" : "Show password");
+    }
+
+    function hideAllReveals() {
+        pwToggles.forEach(function (btn) { setReveal(btn, false); });
+    }
+
+    pwToggles.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            setReveal(btn, btn.getAttribute("aria-pressed") !== "true");
+        });
+    });
+
     // mode swap
     function applyMode(next) {
         mode = next;
@@ -55,6 +77,7 @@
             toggleText.textContent = signup ? "already have an account?" : "no account?";
             toggleBtn.textContent = signup ? "log in" : "sign up";
             passEl.setAttribute("autocomplete", signup ? "new-password" : "current-password");
+            hideAllReveals();
             setMsg("");
             inner.classList.remove("swapping");
         }, 140);
@@ -78,6 +101,7 @@
             modal.hidden = true;
             setMsg("");
             form.reset();
+            hideAllReveals();
         }, 380);
         if (lastFocus) lastFocus.focus();
     }
