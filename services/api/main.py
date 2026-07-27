@@ -51,18 +51,21 @@ async def lifespan(app: FastAPI):#code which should run once at startup and once
 
     app.state.gateway = gateway
     app.state.catalog = await build_catalog(registry , gateway)
-    print("CATALOG COUNT:", len(app.state.catalog))         
-    print([t["name"] for t in app.state.catalog]) 
     app.state.planner = Planner()
     app.state.validator = PlanValidator()
 
     yield#everything above yeild runs at startup and after that runs at shutdown basically yield -- pause here and let server handle requests as long as it is alive
 
 app = FastAPI(lifespan=lifespan)
+ALLOWED_ORIGINS= [
+    origin.strip()
+    for origin in os.getenv("ALLOWED_ORIGINS" , "http://localhost:3000").split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],#for now while working locally will narrow it down while deploying
-    allow_methods=["GET", "POST"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["GET", "POST" , "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -93,6 +96,18 @@ async def create_workflow(body: CreateWorkflowRequest, session: AsyncSession = D
         raise HTTPException(
             status_code=502,
             detail="The planning service returned an error. Please try again later.",
+        )
+    except genai_errors.ServerError:
+        logger.exception("Gemini server error")
+        raise HTTPException(
+            status_code=503,
+            detail="The planning model is temporarily overloaded. Please try again in a moment.",
+        )
+    except ValueError as exc:
+        logger.exception("Planner produced no usable output")
+        raise HTTPException(
+            status_code=502,
+            detail=f"The planner returned no usable output: {exc}",
         )
 
     repository = WorkflowRepository(session)

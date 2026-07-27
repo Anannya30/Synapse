@@ -31,8 +31,6 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
-.python-version
-
 config/mcp-servers.yaml
 
 
@@ -47,3 +45,8 @@ status.txt
 test.txt
 scratch_get_token.py
 ui/test-api.html
+
+/test.txt
+/status.txt
+/flight_tickets_note.txt
+/workspace/

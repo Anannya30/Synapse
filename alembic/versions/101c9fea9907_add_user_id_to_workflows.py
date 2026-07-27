@@ -24,6 +24,10 @@ def upgrade() -> None:
         'workflows',
         sa.Column('user_id', sa.String(length=200), nullable=False),
     )
+    op.execute( #fill in existing rows with unkonwn user thus they stay invisible to every logged in user
+        "UPDATE workflows SET user_id = 'legacy-unknown' WHERE user_id IS NULL"
+    )
+    op.alter_column('workflows', 'user_id', nullable=False)
 
 
 

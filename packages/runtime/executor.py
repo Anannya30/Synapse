@@ -5,6 +5,14 @@ from packages.runtime.errors import ErrorType, classify_error
 from packages.gateway_core.validator import validate_tool_args
 from jsonschema import ValidationError
 
+def _result_text(result) -> str:
+        parts = []
+        for block in getattr(result, "content", []) or []:
+            text = getattr(block, "text", None)
+            if text:
+                parts.append(text)
+        return "\n".join(parts)
+
 @dataclass(slots=True)
 class StepExecutionResult: #stores the output success , output error , plain data holder 
     success : bool
@@ -36,11 +44,18 @@ class StepExecutor:
                 )
             validate_tool_args(schema, args)  # raises jsonschema.ValidationError on mismatch
             
-            result = await self.gateway.call_tool(
-                server_name=server_name,
-                tool=tool,
-                args = step.tool_args or {}
-            )
+            result = await self.gateway.call_tool(server_name,tool,args)
+            if getattr(result, "isError", False):
+                message = _result_text(result) or "Tool reported an error"
+                error_type = classify_error(RuntimeError(message))
+                if error_type != ErrorType.TRANSIENT:
+                    error_type = ErrorType.PERMANENT
+                return StepExecutionResult(
+                    success=False,
+                    error=message,
+                    error_type=error_type,
+                )
+
             return StepExecutionResult(
                 success = True,
                 output = result,

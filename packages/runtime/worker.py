@@ -125,8 +125,9 @@ class WorkflowWorker:
         )
         return bool(steps)
 
-    async def burst_execute(self , timeout_seconds:int = 180):
+    async def burst_execute(self , timeout_seconds:int = 180) -> bool:
         deadline = time.monotonic() + timeout_seconds
+        any_work = False  
         await self.repository.reset_stale_claims()#cleaning up all the stale steps in previous worker run
         while time.monotonic()<deadline:
             workflows = await self.repository.get_active_workflows()
@@ -138,12 +139,17 @@ class WorkflowWorker:
                     processed = await self.process_workflow(workflow)
                     if processed:
                         work_done=True
+                        any_work = True 
                     await self.repository.maybe_complete_workflow(workflow)
                 except Exception as exc:
                     logger.warning("Skipping workflow %s due to error: %r", workflow.id, exc)
-                    await self.repository.session.rollback()
+                    try:
+                        await self.repository.session.rollback()
+                    except Exception:
+                        logger.warning("Rollback failed for workflow %s, continuing" , workflow.id)
             if not work_done:
                     break
+        return any_work 
             
                 
         

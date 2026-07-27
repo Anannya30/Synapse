@@ -2,7 +2,6 @@
     "use strict";
 
     // flip to false to use the real API
-    const USE_MOCK = false;
 
     const cfg = window.SYNAPSE_CONFIG || {};
     const API = (cfg.API_BASE_URL || "http://localhost:8000").replace(/\/+$/, "");
@@ -30,10 +29,15 @@
     let busy = false;
     let lastSteps = {};   // step_id -> status, to avoid re-render
     let lastEventCount = 0;
-    let readOnly = false;
 
     // auth
     function token() { return localStorage.getItem("synapse_token"); }
+
+    function detailText(d) {
+        if (!d) return "";
+        if (typeof d === "string") return d;
+        return JSON.stringify(d);
+    }
 
     function requireAuth() {
         if (!token()) { window.location.href = "landing.html"; return false; }
@@ -213,23 +217,6 @@
         logToggle.setAttribute("aria-expanded", String(open));
     });
 
-    function saveRun(entry) {
-        const list = loadHistory();
-        list.unshift(entry);
-        localStorage.setItem("synapse_runs", JSON.stringify(list.slice(0, 25)));
-        renderHistory();
-    }
-    function updateRun(id, status, snapshot) {
-        const list = loadHistory();
-        const hit = list.find(function (r) { return r.workflow_id === id; });
-        if (hit) {
-            hit.status = status;
-            if (snapshot) hit.snapshot = snapshot;
-            hit.finished_at = new Date().toISOString();
-            localStorage.setItem("synapse_runs", JSON.stringify(list));
-        }
-        renderHistory();
-    }
 
     async function fetchHistory() {
         try {
@@ -298,7 +285,6 @@
         resetView();
         input.value = run.task || "";
         grow();
-        readOnly = true;
 
         try {
             const [wRes, eRes] = await Promise.all([
@@ -363,7 +349,6 @@
         planErr.textContent = "";
         lastSteps = {};
         lastEventCount = 0;
-        readOnly = false;
     }
     //real api
     async function realRun(task) {
@@ -376,14 +361,14 @@
 
             if (res.status === 422) {
                 const b = await res.json().catch(function () { return {}; });
-                planErr.textContent = b.detail || "Could not generate a valid plan.";
+                planErr.textContent = detailText(b.detail) || "Could not generate a valid plan.";
                 setBusy(false);
                 statusEl.hidden = true;
                 return;
             }
             if (!res.ok) {
                 const b = await res.json().catch(function () { return {}; });
-                planErr.textContent = b.detail || ("Request failed (" + res.status + ")");
+                planErr.textContent = detailText(b.detail) || ("Request failed (" + res.status + ")");
                 setBusy(false);
                 statusEl.hidden = true;
                 return;
@@ -409,7 +394,15 @@
                 api("/workflows/" + id),
                 api("/workflows/" + id + "/events"),
             ]);
-            if (!wRes.ok) return;
+            if (!wRes.ok) {
+                if (wRes.status >= 400 && wRes.status < 500) {
+                    const b = await wRes.json().catch(function () { return {}; });
+                    planErr.textContent = detailText(b.detail) || "This run could not be loaded.";
+                    setStatus("FAILED", "fail", false);
+                    stop();
+                }
+                return;
+            }
 
             const w = await wRes.json();
             const events = eRes.ok ? await eRes.json() : [];
@@ -430,10 +423,10 @@
 
             if (ws === "COMPLETED") {
                 setStatus("COMPLETED", "done", false);
-                stop(id, "COMPLETED", { steps: steps, events: events });
+                stop();
             } else if (ws === "FAILED") {
                 setStatus("FAILED", "fail", false);
-                stop(id, "FAILED", { steps: steps, events: events });
+                stop();
             } else if (running || done > 0) {
                 setStatus("EXECUTING \u00b7 " + (done + (running ? 1 : 0)) + " of " + steps.length, "", true);
             } else {
@@ -444,7 +437,7 @@
         }
     }
 
-    function stop(id, status, snapshot) {
+    function stop() {
         if (timer) { clearInterval(timer); timer = null; }
         setBusy(false);
         renderHistory();

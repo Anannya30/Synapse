@@ -189,7 +189,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
             select(WorkflowStep).where(
                 WorkflowStep.status == "RUNNING",
                 WorkflowStep.claimed_at < cutoff,
-            )
+            ).with_for_update(skip_locked=True)
         )
         steps = list(result.scalars())
         for step in steps:

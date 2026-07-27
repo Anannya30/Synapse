@@ -228,7 +228,7 @@ class MultiServerSessionPool:
                     await pool.release(session)
 
                 except Exception:
-                    logger.exception("[s] Refresh failed " , server_name)
+                    logger.exception("[%s] Refresh failed " , server_name)
                     await pool.reset()
                     
     def start_refresh_task(self):                         
