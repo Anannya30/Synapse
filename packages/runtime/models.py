@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+import uuid
+import sqlalchemy as sa
 from uuid import uuid4
 from sqlalchemy import DateTime , String , ForeignKey , Integer , Text
 from sqlalchemy.dialects.postgresql import JSONB , UUID
@@ -227,3 +229,45 @@ class DeadLetterStep(Base):
         DateTime(timezone=True),
         default=lambda:datetime.now(timezone.utc),
     )
+
+
+class UserIntegration(Base):
+    __tablename__ = "user_integrations"
+    __table_args__ = (
+        sa.CheckConstraint(
+            "user_id ~ '[^[:space:]]'", name="ck_user_integrations_owner"
+        ),
+        sa.CheckConstraint("provider = 'github'", name="ck_user_integrations_provider"),
+        sa.CheckConstraint(
+            "status IN ('pending','active','disconnected','error')",
+            name="ck_user_integrations_status",
+        ),
+        sa.CheckConstraint(
+            'provider_metadata IN (\'{}\'::jsonb, \'{"account_type": "User"}\'::jsonb, \'{"account_type": "Organization"}\'::jsonb)',
+            name="ck_user_integrations_metadata",
+        ),
+        sa.UniqueConstraint(
+            "user_id", "provider", name="uq_user_integrations_owner_provider"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid(), primary_key=True, default=uuid4)
+    user_id: Mapped[str] = mapped_column(sa.String(200))
+    provider: Mapped[str] = mapped_column(sa.String(40))
+    provider_username: Mapped[str | None] = mapped_column(sa.String(255))
+    provider_account_id: Mapped[str | None] = mapped_column(sa.String(255))
+    installation_id: Mapped[str | None] = mapped_column(sa.String(255))
+    status: Mapped[str] = mapped_column(sa.String(20), server_default="pending")
+    provider_metadata: Mapped[dict[str, str]] = mapped_column(
+        JSONB, server_default=sa.text("'{}'::jsonb"), default=dict
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True),
+        server_default=sa.func.now(),
+        onupdate=sa.func.clock_timestamp(),
+    )
+    connected_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    disconnected_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))

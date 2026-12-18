@@ -1,11 +1,12 @@
 from dotenv import load_dotenv
-load_dotenv(override=True)
+load_dotenv(override=False)
 from fastapi import FastAPI, Depends , HTTPException
 from contextlib import asynccontextmanager
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from google.genai import errors as genai_errors
 from services.api.auth import require_user
+from services.api.integrations import router as integrations_router
 from fastapi.middleware.cors import CORSMiddleware
 import os
 from packages.gateway_core.gateway import MCPGateway
@@ -51,19 +52,21 @@ async def lifespan(app: FastAPI):#code which should run once at startup and once
     gateway = MCPGateway(registry)
 
     app.state.gateway = gateway
-    app.state.catalog = await build_catalog(registry , gateway)
-    app.state.planner = Planner()
-    app.state.validator = PlanValidator()
+    try:
+        app.state.catalog = await build_catalog(registry , gateway)
+        app.state.planner = Planner()
+        app.state.validator = PlanValidator()
 
-    yield#everything above yeild runs at startup and after that runs at shutdown basically yield -- pause here and let server handle requests as long as it is alive
-
-    for server_name , manager in gateway.sessions.items():
-        try:
-            await manager.close()
-        except Exception:
-            logger.warning("MCP server '%s' did not shut down cleanly" , server_name)
+        yield#everything above yeild runs at startup and after that runs at shutdown basically yield -- pause here and let server handle requests as long as it is alive
+    finally:
+        for server_name , manager in gateway.sessions.items():
+            try:
+                await manager.close()
+            except Exception:
+                logger.warning("MCP server '%s' did not shut down cleanly" , server_name)
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(integrations_router)
 ALLOWED_ORIGINS= [
     origin.strip()
     for origin in os.getenv("ALLOWED_ORIGINS" , "http://localhost:3000").split(",")

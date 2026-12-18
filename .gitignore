@@ -36,7 +36,7 @@ config/mcp-servers.yaml
 
 #project documentation (local only)
 PROJECT_BIBLE.pdf
-
+ARCHITECTURE.md
 
 scratch_seed_workflow.py
 scratch_check_workflow.py

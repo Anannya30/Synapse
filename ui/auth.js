@@ -8,10 +8,15 @@
     const backdrop = document.getElementById("auth-backdrop");
     const closeBtn = document.getElementById("sheet-close");
     const form = document.getElementById("auth-form");
+    const emailField = document.getElementById("email-field");
     const emailEl = document.getElementById("email");
+    const passField = document.getElementById("password-field");
+    const passLabel = document.getElementById("password-label");
     const passEl = document.getElementById("password");
     const confirmEl = document.getElementById("confirm");
     const confirmField = document.getElementById("confirm-field");
+    const forgotRow = document.getElementById("forgot-row");
+    const forgotBtn = document.getElementById("forgot-btn");
     const submitBtn = document.getElementById("submit-btn");
     const submitText = document.getElementById("submit-text");
     const msgEl = document.getElementById("form-msg");
@@ -25,9 +30,64 @@
         document.getElementById("nav-signup"),
     ].filter(Boolean);
 
-    let mode = "login";
+    let mode = "login"; // "login" | "signup" | "forgot" | "reset"
     let lastFocus = null;
     let busy = false;
+
+    const MODE_UI = {
+        login: {
+            label: "log in",
+            submit: "LOG IN",
+            busy: "AUTHENTICATING...",
+            passLabel: "password",
+            passAutocomplete: "current-password",
+            showEmail: true,
+            showPass: true,
+            showConfirm: false,
+            showForgot: true,
+            toggleText: "no account?",
+            toggleBtn: "sign up",
+        },
+        signup: {
+            label: "sign up",
+            submit: "SIGN UP",
+            busy: "AUTHENTICATING...",
+            passLabel: "password",
+            passAutocomplete: "new-password",
+            showEmail: true,
+            showPass: true,
+            showConfirm: true,
+            showForgot: false,
+            toggleText: "already have an account?",
+            toggleBtn: "log in",
+        },
+        forgot: {
+            label: "reset password",
+            submit: "SEND RESET LINK",
+            busy: "SENDING...",
+            passLabel: "password",
+            passAutocomplete: "current-password",
+            showEmail: true,
+            showPass: false,
+            showConfirm: false,
+            showForgot: false,
+            toggleText: "remembered it?",
+            toggleBtn: "log in",
+        },
+        reset: {
+            label: "new password",
+            submit: "UPDATE PASSWORD",
+            busy: "UPDATING...",
+            passLabel: "new password",
+            passAutocomplete: "new-password",
+            showEmail: false,
+            showPass: true,
+            showConfirm: true,
+            showForgot: false,
+            toggleText: "back to",
+            toggleBtn: "log in",
+        },
+    };
 
     // supabase client
     let sb = null;
@@ -64,20 +124,32 @@
         });
     });
 
-    // mode swap
-    function applyMode(next) {
+    function renderMode(next) {
         mode = next;
-        const signup = mode === "signup";
+        const spec = MODE_UI[mode] || MODE_UI.login;
+        modeLabel.textContent = spec.label;
+        submitText.textContent = spec.submit;
+        if (emailField) emailField.hidden = !spec.showEmail;
+        if (passField) passField.hidden = !spec.showPass;
+        if (passLabel) passLabel.textContent = spec.passLabel;
+        confirmField.hidden = !spec.showConfirm;
+        if (forgotRow) forgotRow.hidden = !spec.showForgot;
+        toggleText.textContent = spec.toggleText;
+        toggleBtn.textContent = spec.toggleBtn;
+        passEl.setAttribute("autocomplete", spec.passAutocomplete);
+        hideAllReveals();
+    }
 
+    // mode swap
+    function applyMode(next, immediate) {
+        if (immediate) {
+            renderMode(next);
+            setMsg("");
+            return;
+        }
         inner.classList.add("swapping");
         setTimeout(function () {
-            modeLabel.textContent = signup ? "sign up" : "log in";
-            submitText.textContent = signup ? "SIGN UP" : "LOG IN";
-            confirmField.hidden = !signup;
-            toggleText.textContent = signup ? "already have an account?" : "no account?";
-            toggleBtn.textContent = signup ? "log in" : "sign up";
-            passEl.setAttribute("autocomplete", signup ? "new-password" : "current-password");
-            hideAllReveals();
+            renderMode(next);
             setMsg("");
             inner.classList.remove("swapping");
         }, 140);
@@ -86,12 +158,15 @@
     // open / close
     function openModal(which) {
         lastFocus = document.activeElement;
+        if (which && which !== mode) applyMode(which, modal.hidden);
         modal.hidden = false;
         void modal.offsetWidth; // reflow so transition runs
         modal.classList.add("open");
         document.body.classList.add("modal-open");
-        if (which && which !== mode) applyMode(which);
-        setTimeout(function () { emailEl.focus(); }, 260);
+        setTimeout(function () {
+            const target = mode === "reset" ? passEl : emailEl;
+            if (target) target.focus();
+        }, 260);
     }
 
     function closeModal() {
@@ -102,6 +177,7 @@
             setMsg("");
             form.reset();
             hideAllReveals();
+            renderMode("login");
         }, 380);
         if (lastFocus) lastFocus.focus();
     }
@@ -116,8 +192,18 @@
     backdrop.addEventListener("click", closeModal);
 
     toggleBtn.addEventListener("click", function () {
+        if (busy) return;
         applyMode(mode === "login" ? "signup" : "login");
     });
+
+    if (forgotBtn) {
+        forgotBtn.addEventListener("click", function (e) {
+            e.preventDefault();
+            if (busy) return;
+            applyMode("forgot");
+            setTimeout(function () { emailEl.focus(); }, 180);
+        });
+    }
 
     // esc + focus trap
     document.addEventListener("keydown", function (e) {
@@ -153,11 +239,15 @@
         const email = emailEl.value.trim();
         const pass = passEl.value;
 
-        if (!email) return "Email is required.";
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Enter a valid email address.";
-        if (!pass) return "Password is required.";
-        if (pass.length < 6) return "Password must be at least 6 characters.";
-        if (mode === "signup") {
+        if (mode !== "reset") {
+            if (!email) return "Email is required.";
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Enter a valid email address.";
+        }
+        if (mode !== "forgot") {
+            if (!pass) return "Password is required.";
+            if (pass.length < 6) return "Password must be at least 6 characters.";
+        }
+        if (mode === "signup" || mode === "reset") {
             if (!confirmEl.value) return "Please confirm your password.";
             if (confirmEl.value !== pass) return "Passwords do not match.";
         }
@@ -168,10 +258,43 @@
     function setBusy(on) {
         busy = on;
         submitBtn.disabled = on;
-        submitText.textContent = on
-            ? "AUTHENTICATING..."
-            : mode === "signup" ? "SIGN UP" : "LOG IN";
+        const spec = MODE_UI[mode] || MODE_UI.login;
+        submitText.textContent = on ? spec.busy : spec.submit;
     }
+
+    function clearAuthUrlParams() {
+        if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, "", window.location.pathname);
+        }
+    }
+
+    // handle Supabase password recovery links & expired-link redirects
+    function handleRecoveryFromUrl() {
+        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+        const searchParams = new URLSearchParams(window.location.search);
+        const errDesc = hashParams.get("error_description") || searchParams.get("error_description");
+        if (errDesc) {
+            clearAuthUrlParams();
+            openModal("forgot");
+            setMsg(errDesc.replace(/\+/g, " "));
+            return;
+        }
+        if (hashParams.get("type") === "recovery" || searchParams.get("type") === "recovery") {
+            openModal("reset");
+        }
+    }
+
+    if (sb) {
+        sb.auth.onAuthStateChange(function (event) {
+            if (event === "PASSWORD_RECOVERY") {
+                clearAuthUrlParams();
+                if (modal.hidden || mode !== "reset") {
+                    openModal("reset");
+                }
+            }
+        });
+    }
+    handleRecoveryFromUrl();
 
     // submit
     form.addEventListener("submit", async function (e) {
@@ -189,15 +312,59 @@
         setBusy(true);
         setMsg("");
 
-        const creds = { email: emailEl.value.trim(), password: passEl.value };
+        const email = emailEl.value.trim();
+        const password = passEl.value;
 
         try {
+            if (mode === "forgot") {
+                const redirectTo = new URL("landing.html", window.location.href).href;
+                const res = await sb.auth.resetPasswordForEmail(email, { redirectTo: redirectTo });
+                if (res.error) {
+                    setMsg(res.error.message);
+                    setBusy(false);
+                    return;
+                }
+                setMsg("Check your email for the password reset link.", true);
+                setBusy(false);
+                return;
+            }
+
+            if (mode === "reset") {
+                const res = await sb.auth.updateUser({ password: password });
+                if (res.error) {
+                    setMsg(res.error.message);
+                    setBusy(false);
+                    return;
+                }
+                clearAuthUrlParams();
+                const sessRes = await sb.auth.getSession();
+                const session = sessRes.data && sessRes.data.session;
+                if (session && session.access_token) {
+                    localStorage.setItem("synapse_token", session.access_token);
+                    setMsg("Password updated. Redirecting...", true);
+                    window.location.href = "dashboard.html";
+                    return;
+                }
+                applyMode("login");
+                setBusy(false);
+                setMsg("Password updated. Please log in.", true);
+                return;
+            }
+
+            const creds = { email: email, password: password };
             const res = mode === "signup"
                 ? await sb.auth.signUp(creds)
                 : await sb.auth.signInWithPassword(creds);
 
             if (res.error) {
                 setMsg(res.error.message);
+                setBusy(false);
+                return;
+            }
+
+            const user = res.data && res.data.user;
+            if (mode === "signup" && user && Array.isArray(user.identities) && user.identities.length === 0) {
+                setMsg("An account with this email already exists. Try logging in.");
                 setBusy(false);
                 return;
             }

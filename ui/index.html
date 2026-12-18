@@ -202,11 +202,18 @@
                 botSand.forEach(function (el) { el.classList.add("on"); });
             }
 
+            // preserve Supabase auth/recovery params if Site URL points to root
+            if (window.location.hash.indexOf("type=recovery") !== -1 ||
+                window.location.search.indexOf("code=") !== -1) {
+                window.location.replace("landing.html" + window.location.search + window.location.hash);
+                return;
+            }
+
             // redirect
             setTimeout(function () {
                 document.body.classList.add("leaving");
                 setTimeout(function () {
-                    window.location.href = "landing.html";
+                    window.location.href = "landing.html" + window.location.search + window.location.hash;
                 }, 350);
             }, 2000);
         })();

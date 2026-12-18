@@ -19,11 +19,42 @@ class MCPSessionManager:
         self.config = config
         self.session: ClientSession | None = None
         self._lock = asyncio.Lock() #lock -- ensures one session runs everytime(for now)
+        self._task: asyncio.Task[None] | None = None
+        self._stop_event: asyncio.Event | None = None
+
+    async def _run_session(
+        self,
+        params: StdioServerParameters,
+        ready_event: asyncio.Event,
+        stop_event: asyncio.Event,
+        error_holder: list[BaseException],
+    ) -> None:
+        # Enter and exit stdio_client + ClientSession in the same dedicated task
+        # so anyio TaskGroup cancel scopes never cross task boundaries or LIFO order.
+        try:
+            async with stdio_client(params) as (reader, writer):
+                async with ClientSession(reader, writer) as session:
+                    await session.initialize()
+                    self.session = session
+                    ready_event.set()
+                    await stop_event.wait()
+        except BaseException as exc:
+            error_holder.append(exc)
+        finally:
+            self.session = None
+            ready_event.set()
 
     async def connect(self) -> None:
         async with self._lock:
-            if self.session is not None:
+            if (
+                self.session is not None
+                and self._task is not None
+                and not self._task.done()
+            ):
                 return
+            if self._task is not None:
+                await self._close_unlocked()
+
             #currently working only with one type of connection -- stdio
             if self.config.transport != "stdio":
                 raise NotImplementedError("Step 2 supports only stdio transport")
@@ -45,23 +76,60 @@ class MCPSessionManager:
                 args=self.config.args,
                 env=env,
             )
-            self._stdio_ctx = stdio_client(params)
-            reader, writer = await self._stdio_ctx.__aenter__()
 
-            # ClientSession must be entered as an async context manager: its
-            # __aenter__ starts the background _receive_loop that reads server
-            # responses. Without it, initialize()/call_tool() hang forever.
-            self._session_ctx = ClientSession(reader, writer)
-            session = await self._session_ctx.__aenter__()
-            await session.initialize()
+            ready_event = asyncio.Event()
+            stop_event = asyncio.Event()
+            error_holder: list[BaseException] = []
+            task = asyncio.create_task(
+                self._run_session(params, ready_event, stop_event, error_holder)
+            )
+            self._task = task
+            self._stop_event = stop_event
 
-            self.session = session #storing the session
+            try:
+                await ready_event.wait()
+            except BaseException:
+                stop_event.set()
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                self._task = None
+                self._stop_event = None
+                raise
 
-    async def _reconnect(self) -> ClientSession:
+            if error_holder:
+                await asyncio.gather(task, return_exceptions=True)
+                self._task = None
+                self._stop_event = None
+                raise error_holder[0]
+
+    async def _close_unlocked(self) -> None:
+        task = self._task
+        stop_event = self._stop_event
+        self.session = None
+        self._task = None
+        self._stop_event = None
+
+        if stop_event is not None:
+            stop_event.set()
+        if task is not None and not task.done():
+            try:
+                await asyncio.wait_for(task, timeout=5.0)
+            except TimeoutError:
+                pass
+            except BaseException:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                raise
+
+    async def _reconnect(self, failed_session: ClientSession) -> ClientSession:
         async with self._lock:
-            self.session = None
-            self._session_ctx = None
-            self._stdio_ctx = None
+            if (
+                self.session is None
+                or self.session is failed_session
+                or self._task is None
+                or self._task.done()
+            ):
+                await self._close_unlocked()
         await self.connect()
         session = self.session
         if session is None:
@@ -82,7 +150,7 @@ class MCPSessionManager:
         try:
             return await operation(session)
         except DEAD_SESSION_ERRORS:
-            session = await self._reconnect()
+            session = await self._reconnect(session)
             return await operation(session)
 
     async def list_tools(self):
@@ -93,11 +161,4 @@ class MCPSessionManager:
 
     async def close(self):
         async with self._lock:
-            if getattr(self, "_session_ctx", None) is not None:
-                await self._session_ctx.__aexit__(None, None, None)
-                self._session_ctx = None
-            self.session = None
-
-            if getattr(self, "_stdio_ctx", None) is not None:
-                await self._stdio_ctx.__aexit__(None, None, None)
-                self._stdio_ctx = None
+            await self._close_unlocked()

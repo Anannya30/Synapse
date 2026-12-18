@@ -1,5 +1,5 @@
 from dotenv import load_dotenv
-load_dotenv(override=True)
+load_dotenv(override=False)
 
 from logging.config import fileConfig  # noqa: E402
 from sqlalchemy import pool  # noqa: E402

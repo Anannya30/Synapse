@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SYNAPSE — You Ask. Agents Execute.</title>
 
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=2" />
 </head>
 
 <body>
@@ -102,13 +102,13 @@
         <p class="sheet-label"><span class="prompt">&gt;</span> <span id="mode-label">log in</span></p>
 
         <form class="auth-form" id="auth-form" novalidate>
-          <div class="field">
+          <div class="field" id="email-field">
             <label for="email">email</label>
             <input type="email" id="email" name="email" placeholder="you@example.com" autocomplete="email" />
           </div>
 
-          <div class="field">
-            <label for="password">password</label>
+          <div class="field" id="password-field">
+            <label for="password" id="password-label">password</label>
             <div class="pw-wrap">
               <input type="password" id="password" name="password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;"
                 autocomplete="current-password" />
@@ -127,6 +127,9 @@
                   <path d="M3 3l18 18" />
                 </svg>
               </button>
+            </div>
+            <div class="forgot-row" id="forgot-row">
+              <button class="forgot-btn" id="forgot-btn" type="button">forgot password?</button>
             </div>
           </div>
 
@@ -172,7 +175,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
   <script src="landing.js"></script>
-  <script src="auth.js"></script>
+  <script src="auth.js?v=2"></script>
 </body>
 
 </html>

@@ -60,10 +60,11 @@ def test_workflow_event_relationship():
     assert event.workflow is workflow
     assert workflow.events[0] is event
 
-@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.asyncio
 async def test_repository_create_workflow(db_session):
     repo = WorkflowRepository(db_session)
     workflow = Workflow(
+        user_id=str(uuid4()),
         plan={"steps": []},
         dag={"nodes": []},
     )
@@ -72,10 +73,11 @@ async def test_repository_create_workflow(db_session):
     assert created.id is not None
     assert created.plan == {"steps": []}
 
-@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.asyncio
 async def test_repository_get_workflow(db_session):
     repo = WorkflowRepository(db_session)
     workflow = Workflow(
+        user_id=str(uuid4()),
         plan={},
         dag={},
     )
@@ -89,6 +91,7 @@ async def test_repository_get_workflow(db_session):
 async def test_create_workflow_steps(db_session):
     repo = WorkflowRepository(db_session)
     workflow = Workflow(
+        user_id=str(uuid4()),
         plan = {},
         dag = {},
     )
@@ -117,13 +120,14 @@ async def test_create_workflow_steps(db_session):
 
 @pytest.mark.asyncio
 async def test_execute_step_success():
-    gateway = AsyncMock() #creates a fake mcpgateway any mthod called on it is also a mock
+    gateway = AsyncMock(spec=MCPGateway)
+    gateway.get_tool_schema.return_value = {"type": "object", "additionalProperties": False}
     gateway.call_tool.return_value = { #return value of every fake tool call created
         "branch" : "feature/test"
     }
     executor = StepExecutor(gateway)
     step = WorkflowStep(
-        workflow_id = uuid4,
+        workflow_id = uuid4(),
         step_id = "step1",
         tool_name = "github::create_branch",
         tool_args = {},
@@ -133,15 +137,13 @@ async def test_execute_step_success():
     assert result.error is None
     assert result.output["branch"] == "feature/test"
 
-    gateway.call_tool.assert_awaited_once_with(
-        server_name="github",
-        tool="create_branch",
-        args={},
-    )
+    gateway.get_tool_schema.assert_awaited_once_with("github", "create_branch")
+    gateway.call_tool.assert_awaited_once_with("github", "create_branch", {})
 
 @pytest.mark.asyncio
 async def test_execute_step_failure():
-    gateway = AsyncMock()
+    gateway = AsyncMock(spec=MCPGateway)
+    gateway.get_tool_schema.return_value = {"type": "object", "additionalProperties": False}
     gateway.call_tool.side_effect = RuntimeError("boom")
     executor = StepExecutor(gateway)
 
@@ -156,11 +158,13 @@ async def test_execute_step_failure():
     assert result.success is False
     assert result.output is None
     assert result.error == "boom"
+    gateway.get_tool_schema.assert_awaited_once_with("jira", "create_ticket")
+    gateway.call_tool.assert_awaited_once_with("jira", "create_ticket", {})
 
 @pytest.mark.asyncio
 async def test_mark_step_success(db_session):
     repo = WorkflowRepository(db_session)
-    workflow = Workflow(plan = {} , dag = {})
+    workflow = Workflow(user_id=str(uuid4()), plan = {} , dag = {})
     workflow = await repo.create_workflow(workflow)
 
     step = WorkflowStep( #creates a workflow + step
@@ -185,7 +189,7 @@ async def test_mark_step_success(db_session):
 async def test_mark_step_failed_retries_before_max_attempts(db_session):
     repo = WorkflowRepository(db_session)
 
-    workflow = Workflow(plan={}, dag={})
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag={})
     workflow = await repo.create_workflow(workflow)
 
     step = WorkflowStep(
@@ -211,7 +215,7 @@ async def test_mark_step_failed_retries_before_max_attempts(db_session):
 async def test_mark_step_failed_permanently_after_max_attempts(db_session):
     repo = WorkflowRepository(db_session)
 
-    workflow = Workflow(plan={}, dag={})
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag={})
     workflow = await repo.create_workflow(workflow)
 
     step = WorkflowStep(
@@ -242,7 +246,7 @@ async def test_mark_step_failed_permanently_after_max_attempts(db_session):
 async def test_append_event(db_session):
     repo = WorkflowRepository(db_session)
 
-    workflow = Workflow(plan={}, dag={})
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag={})
     workflow = await repo.create_workflow(workflow)
 
     event = await repo.append_event(
@@ -262,7 +266,7 @@ async def test_append_event(db_session):
 async def test_update_workflow_status_completed_sets_timestamp(db_session):
     repo = WorkflowRepository(db_session)
 
-    workflow = Workflow(plan={}, dag={})
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag={})
     workflow = await repo.create_workflow(workflow)
 
     assert workflow.completed_at is None
@@ -278,7 +282,7 @@ async def test_update_workflow_status_completed_sets_timestamp(db_session):
 async def test_update_workflow_status_running_no_timestamp(db_session):
     repo = WorkflowRepository(db_session)
 
-    workflow = Workflow(plan={}, dag={})
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag={})
     workflow = await repo.create_workflow(workflow)
 
     await repo.update_workflow_status(workflow, "RUNNING")
@@ -291,7 +295,7 @@ async def test_update_workflow_status_running_no_timestamp(db_session):
 @pytest.mark.asyncio
 async def test_process_step_success_real_db(db_session, session_factory):
     repo = WorkflowRepository(db_session)
-    workflow = Workflow(plan={}, dag={})
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag={})
     workflow = await repo.create_workflow(workflow)
 
     step = WorkflowStep(
@@ -320,7 +324,7 @@ async def test_process_step_success_real_db(db_session, session_factory):
 @pytest.mark.asyncio
 async def test_process_step_failure_real_db(db_session, session_factory):
     repo = WorkflowRepository(db_session)
-    workflow = Workflow(plan={}, dag={})
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag={})
     workflow = await repo.create_workflow(workflow)
 
     step = WorkflowStep(
@@ -370,7 +374,7 @@ async def test_process_workflow_branching_runs_steps_concurrently(db_session, se
     dag.add_edges("A", "B")
     dag.add_edges("A", "C")
 
-    workflow = Workflow(plan={}, dag=dag.dag_to_json())
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag=dag.dag_to_json())
     workflow = await repo.create_workflow(workflow)
     await repo.create_workflow_steps(workflow.id, dag)
 
@@ -439,7 +443,7 @@ def test_step_execution_result_error_type():
 @pytest.mark.asyncio
 async def test_mark_step_failed_sets_retry_information(db_session):
     repo = WorkflowRepository(db_session)
-    workflow = Workflow(plan={}, dag={})
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag={})
     workflow = await repo.create_workflow(workflow)
     step = WorkflowStep(
         workflow_id=workflow.id,
@@ -469,7 +473,7 @@ async def test_mark_step_failed_sets_retry_information(db_session):
 @pytest.mark.asyncio
 async def test_mark_step_success_clears_retry_information(db_session):
     repo = WorkflowRepository(db_session)
-    workflow = Workflow(plan={}, dag={})
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag={})
     workflow = await repo.create_workflow(workflow)
     step = WorkflowStep(
         workflow_id=workflow.id,
@@ -513,7 +517,7 @@ async def test_dead_letter_step_defaults(db_session):
 @pytest.mark.asyncio
 async def test_mark_step_failed_adds_to_dead_letter_queue(db_session):
     repo = WorkflowRepository(db_session)
-    workflow = Workflow(plan={}, dag={})
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag={})
     workflow = await repo.create_workflow(workflow)
 
     step = WorkflowStep(
@@ -552,7 +556,7 @@ async def test_mark_step_failed_adds_to_dead_letter_queue(db_session):
 @pytest.mark.asyncio
 async def test_mark_step_failed_does_not_add_to_dead_letter_queue_before_max_attempts(db_session):
     repo = WorkflowRepository(db_session)
-    workflow = Workflow(plan={}, dag={})
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag={})
     workflow = await repo.create_workflow(workflow)
 
     step = WorkflowStep(
@@ -588,7 +592,7 @@ async def test_claim_ready_steps_claims_ready_step(db_session):
     dag = WorkflowDAG()
     dag.add_node(ToolCallNode(id="A", tool="notes::list_notes", args={}))
 
-    workflow = Workflow(plan={}, dag=dag.dag_to_json())
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag=dag.dag_to_json())
     workflow = await repo.create_workflow(workflow)
     steps = await repo.create_workflow_steps(workflow.id, dag)
 
@@ -608,7 +612,7 @@ async def test_claim_ready_steps_skips_future_retry(db_session):
     dag = WorkflowDAG()
     dag.add_node(ToolCallNode(id="A", tool="notes::list_notes", args={}))
 
-    workflow = Workflow(plan={}, dag=dag.dag_to_json())
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag=dag.dag_to_json())
     workflow = await repo.create_workflow(workflow)
     steps = await repo.create_workflow_steps(workflow.id, dag)
 
@@ -632,7 +636,7 @@ async def test_claim_ready_steps_dependency_and_retry(db_session):
     dag.add_node(ToolCallNode(id="B", tool="notes::list_notes", args={}))
     dag.add_edges("A", "B")
 
-    workflow = Workflow(plan={}, dag=dag.dag_to_json())
+    workflow = Workflow(user_id=str(uuid4()), plan={}, dag=dag.dag_to_json())
     workflow = await repo.create_workflow(workflow)
     steps = await repo.create_workflow_steps(workflow.id, dag)
 
