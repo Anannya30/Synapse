@@ -1,6 +1,6 @@
 from __future__ import annotations
 from enum import Enum
-from typing import Any
+from .references import Arguments
 from pydantic import BaseModel, Field
 
 class NodeStatus(str, Enum): #represents the execution state of a workflow node
@@ -16,4 +16,4 @@ class DAGNode(BaseModel):#base class for all workflow nodes
 
 class ToolCallNode(DAGNode):
     tool :str = Field(min_length=1)
-    args :dict[str , Any] = Field(default_factory=dict)
+    args: Arguments = Field(default_factory=dict)

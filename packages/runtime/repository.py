@@ -1,5 +1,6 @@
 from datetime import datetime, timezone , timedelta
 from sqlalchemy import select
+from packages.gateway_core.references import ReferenceErrorCode
 from sqlalchemy.ext.asyncio import AsyncSession
 from packages.runtime.models import Workflow , WorkflowStep , WorkflowEvent , DeadLetterStep
 from packages.gateway_core.dag import WorkflowDAG , NodeStatus
@@ -41,6 +42,41 @@ class WorkflowRepository: #handles all database operations for workflow executio
         await self.session.commit()
         return steps
     
+    async def dependency_outputs(
+        self, step: WorkflowStep, owner: str, sources: set[str]
+    ) -> dict[str, object]:
+        """Check the persisted edges, then read only this owner's committed JSONB."""
+        scope = (Workflow.id == step.workflow_id, Workflow.user_id == owner)
+        dag = await self.session.scalar(select(Workflow.dag).where(*scope))
+        if not dag:
+            raise ReferenceErrorCode("context.unavailable_output")
+        node = next((n for n in dag["nodes"] if n["id"] == step.step_id), None)
+        if not node or step.step_id in sources or not sources.issubset(node["depends_on"]):
+            raise ReferenceErrorCode("context.undeclared_dependency")
+        outputs = await self.successful_outputs(step.workflow_id, owner, sources)
+        if outputs.keys() != sources:
+            raise ReferenceErrorCode("context.unavailable_output")
+        return outputs
+
+    async def successful_outputs(
+        self, workflow_id, owner: str, sources: set[str]
+    ) -> dict[str, object]:
+        """Load selected values for resolution or an authenticated event response."""
+        if not sources:
+            return {}
+        rows = await self.session.execute(
+            select(WorkflowStep.step_id, WorkflowStep.output)
+            .join(Workflow, Workflow.id == WorkflowStep.workflow_id)
+            .where(
+                Workflow.user_id == owner,
+                WorkflowStep.workflow_id == workflow_id,
+                WorkflowStep.step_id.in_(sources),
+                WorkflowStep.status == "SUCCEEDED",
+                WorkflowStep.output.is_not(None),
+            )
+        )
+        return {name: value for name, value in rows}
+
     async def get_active_workflows(self):
         result = await self.session.execute(
             select(Workflow).where(
@@ -61,15 +97,12 @@ class WorkflowRepository: #handles all database operations for workflow executio
     
     async def sync_step_statuses(self , workflow: Workflow , dag: WorkflowDAG):
         result = await self.session.execute(
-            select(WorkflowStep).where(
+            select(WorkflowStep.step_id, WorkflowStep.status).where(
                 WorkflowStep.workflow_id == workflow.id
             )
         )
-
-        steps = result.scalars()
-        for step in steps:
-            node = dag.get_node(step.step_id)
-            node.status = NodeStatus(step.status.lower())
+        for step_id, status in result:
+            dag.get_node(step_id).status = NodeStatus(status.lower())
 
     async def claim_ready_steps(self , workflow : Workflow) -> list[WorkflowStep]:
         dag = await self.load_workflow_dag(workflow) #converting the workflow into dag
@@ -91,6 +124,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
                     WorkflowStep.retry_after <= datetime.now(timezone.utc),
                 ),
             )
+            .execution_options(populate_existing=True)
             .with_for_update(skip_locked=True)#puts a lock on the rows selected so no other workflow can use it untill tis finishes , if locked by some other workflow do not return
         )
         result = await self.session.execute(stmt) #writes a query to postgres and gets a response back 

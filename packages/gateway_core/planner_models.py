@@ -1,27 +1,28 @@
-from typing import Any
-from pydantic import BaseModel , Field
+from pydantic import BaseModel, Field, field_validator
 
-class PlanStep(BaseModel): #single expecutable step in a workflow plan (single node in DAG)
-    id : str = Field(
-        min_length = 1,
-        description = "Unique identifier for this step"
-    )
+from packages.gateway_core.references import Arguments, references
 
-    tool: str = Field(
-        min_length = 1,
-        description = "fully qualified tool name to invoke"
-    )
 
-    args : dict[str , Any] = Field(
-        default_factory = dict,
-        description = "Arguments passed to the tool"
+class PlanStep(BaseModel):
+    id: str = Field(
+        min_length=1,
+        max_length=100,
+        pattern=r"\S",
+        description="Unique stable identifier for this step",
     )
-    depends_on : list[str] = Field(
-        default_factory = list,
-        description = "IDs of steps that must complete before this one"
+    tool: str = Field(min_length=1, description="Fully qualified tool name to invoke")
+    args: Arguments = Field(default_factory=dict)
+    depends_on: list[str] = Field(
+        default_factory=list,
+        description="IDs of steps that must complete before this one",
     )
 
-class WorkflowPlan(BaseModel): #complete workflow represented as a directed acyclic graph (DAG)
-    steps : list[PlanStep] = Field(
-        description = "Ordered collection of workflow steps"
-    )
+    @field_validator("args")
+    @classmethod
+    def validate_template(cls, value: Arguments) -> Arguments:
+        references(value)
+        return value
+
+
+class WorkflowPlan(BaseModel):
+    steps: list[PlanStep] = Field(description="Ordered collection of workflow steps")

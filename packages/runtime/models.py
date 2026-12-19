@@ -6,6 +6,7 @@ from sqlalchemy import DateTime , String , ForeignKey , Integer , Text
 from sqlalchemy.dialects.postgresql import JSONB , UUID
 from sqlalchemy.orm import Mapped , mapped_column , relationship
 from packages.runtime.database import Base
+from packages.gateway_core.references import Arguments
 from sqlalchemy import BigInteger
 
 class Workflow(Base):
@@ -98,7 +99,7 @@ class WorkflowStep(Base):
         String(200),
     )
 
-    tool_args: Mapped[dict | None] = mapped_column(
+    tool_args: Mapped[Arguments | None] = mapped_column(
         JSONB,
     )
 

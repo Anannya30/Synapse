@@ -61,7 +61,10 @@ class MCPSessionManager:
 
             if not self.config.command:
                 raise ValueError("Missing command for stdio MCP server")
-            env = dict(os.environ)
+            # The SDK supplies its platform-safe defaults. Only forward explicit extras.
+            env = {}
+            if "FILESYSTEM_BASE_DIR" in os.environ:
+                env["FILESYSTEM_BASE_DIR"] = os.environ["FILESYSTEM_BASE_DIR"]
             for var_name in self.config.env:
                 value = os.getenv(var_name)
                 if value is None:

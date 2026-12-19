@@ -1,155 +1,138 @@
-from packages.runtime.repository import WorkflowRepository
-from packages.runtime.executor import StepExecutor
-from packages.runtime.models import WorkflowStep , Workflow
-from packages.runtime.errors import ErrorType
-from packages.runtime.database import SessionLocal
-from sqlalchemy.ext.asyncio import async_sessionmaker
 import asyncio
-import time
 import logging
+import time
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from packages.runtime.context_resolver import Loader
+from packages.runtime.database import SessionLocal
+from packages.runtime.errors import ErrorType
+from packages.runtime.executor import StepExecutor
+from packages.runtime.models import Workflow, WorkflowStep
+from packages.runtime.repository import WorkflowRepository
 
 logger = logging.getLogger(__name__)
 
+
 class WorkflowWorker:
     def __init__(
-        self ,
-        repository : WorkflowRepository ,
-        executor : StepExecutor ,
-        session_factory : async_sessionmaker = SessionLocal ,
+        self,
+        repository: WorkflowRepository,
+        executor: StepExecutor,
+        session_factory: async_sessionmaker = SessionLocal,
     ):
         self.repository = repository
         self.executor = executor
         self.session_factory = session_factory
 
-    async def process_step(self , step: WorkflowStep):
+    async def process_step(self, step: WorkflowStep):
         if isinstance(self.repository, WorkflowRepository):
             async with self.session_factory() as session:
                 repository = WorkflowRepository(session)
-                db_step = await session.get(WorkflowStep, step.id)
-                if db_step is None:
-                    db_step = step
-                await repository.append_event(
-                    workflow_id=db_step.workflow_id,
-                    step_id=db_step.step_id,
-                    event_type="STEP_STARTED",
-                    payload={
-                        "tool": db_step.tool_name,
-                    },
+                claimed = await session.execute(
+                    select(WorkflowStep, Workflow.user_id)
+                    .join(Workflow, Workflow.id == WorkflowStep.workflow_id)
+                    .where(
+                        WorkflowStep.id == step.id,
+                        WorkflowStep.workflow_id == step.workflow_id,
+                        WorkflowStep.status == "RUNNING",
+                    )
                 )
-                result = await self.executor.execute_step(db_step)
-                if result.success:
-                    await repository.mark_step_success(db_step,result.output)
-                    await repository.append_event(
-                        workflow_id=db_step.workflow_id,
-                        step_id=db_step.step_id,
-                        event_type="STEP_SUCCEEDED",
-                        payload={
-                            "output": result.output,
-                        },
+                pair = claimed.one_or_none()
+                if pair is None:
+                    return
+                db_step, owner = pair
+
+                async def load(sources: set[str]) -> dict:
+                    outputs = await repository.dependency_outputs(
+                        db_step, owner, sources
                     )
-                else:
-                    await repository.mark_step_failed(db_step, result.error or "Unknown error", result.error_type or ErrorType.UNKNOWN)
-                    await repository.append_event(
-                        workflow_id=db_step.workflow_id,
-                        step_id=db_step.step_id,
-                        event_type="STEP_FAILED",
-                        payload={
-                            "error": result.error,
-                            "error_type": (
-                                result.error_type or ErrorType.UNKNOWN
-                            ).value,
-                        },
-                    )
-                    if db_step.status == "PENDING":
-                        await repository.append_event(
-                        workflow_id=db_step.workflow_id,
-                        step_id=db_step.step_id,
-                        event_type="STEP_RETRY_SCHEDULED",
-                        payload={
-                            "retry_after": db_step.retry_after.isoformat(),
-                            "attempt": db_step.attempt_count,
-                        },
-                    )
+                    await (
+                        session.commit()
+                    )  # release the read transaction before MCP I/O
+                    return outputs
+
+                await self._execute_claim(repository, db_step, load)
             return
-        await self.repository.append_event(
-            workflow_id=step.workflow_id,
-            step_id=step.step_id,
-            event_type="STEP_STARTED",
-            payload={
-                "tool": step.tool_name,
-            },
-        )
-        result = await self.executor.execute_step(step)
+        await self._execute_claim(self.repository, step)
+
+    async def _execute_claim(
+        self,
+        repository: WorkflowRepository,
+        step: WorkflowStep,
+        load: Loader | None = None,
+    ) -> None:
+        async def event(name: str, payload: dict) -> None:
+            await repository.append_event(
+                workflow_id=step.workflow_id,
+                step_id=step.step_id,
+                event_type=name,
+                payload=payload,
+            )
+
+        await event("STEP_STARTED", {"tool": step.tool_name})
+        result = await self.executor.execute_step(step, load=load)
         if result.success:
-            await self.repository.mark_step_success(step, result.output)
-            await self.repository.append_event(
-                workflow_id=step.workflow_id,
-                step_id=step.step_id,
-                event_type="STEP_SUCCEEDED",
-                payload={
-                    "output": result.output,
+            await repository.mark_step_success(step, result.output)
+            # Persistent repositories can rebuild the API payload from WorkflowStep.
+            payload = {"tool": step.tool_name} if load else {"output": result.output}
+            await event("STEP_SUCCEEDED", payload)
+            return
+
+        category = result.error_type or ErrorType.UNKNOWN
+        await repository.mark_step_failed(
+            step, result.error or "Unknown error", category
+        )
+        await event(
+            "STEP_FAILED", {"error": result.error, "error_type": category.value}
+        )
+        if step.status == "PENDING" and step.retry_after is not None:
+            await event(
+                "STEP_RETRY_SCHEDULED",
+                {
+                    "retry_after": step.retry_after.isoformat(),
+                    "attempt": step.attempt_count,
                 },
             )
-        else:
-            await self.repository.mark_step_failed(step,result.error or "Unknown error",result.error_type or ErrorType.UNKNOWN)
-            await self.repository.append_event(
-                workflow_id=step.workflow_id,
-                step_id=step.step_id,
-                event_type="STEP_FAILED",
-                payload={
-                    "error": result.error,
-                    "error_type": (
-                        result.error_type or ErrorType.UNKNOWN
-                    ).value,
-                },
-            )
-            if step.status == "PENDING":
-                await self.repository.append_event(
-                    workflow_id=step.workflow_id,
-                    step_id=step.step_id,
-                    event_type="STEP_RETRY_SCHEDULED",
-                    payload={
-                        "retry_after": step.retry_after.isoformat(),
-                        "attempt": step.attempt_count,
-                    },
-                )
-    
 
-
-    async def process_workflow(self , workflow: Workflow):
+    async def process_workflow(self, workflow: Workflow):
         steps = await self.repository.claim_ready_steps(workflow)
         if not steps:
             return False
-        await asyncio.gather(
-            *[self.process_step(step) for step in steps]
-        )
+        await asyncio.gather(*[self.process_step(step) for step in steps])
         return bool(steps)
 
-    async def burst_execute(self , timeout_seconds:int = 180) -> bool:
+    async def burst_execute(self, timeout_seconds: int = 180) -> bool:
         deadline = time.monotonic() + timeout_seconds
-        any_work = False  
-        await self.repository.reset_stale_claims()#cleaning up all the stale steps in previous worker run
-        while time.monotonic()<deadline:
+        any_work = False
+        await (
+            self.repository.reset_stale_claims()
+        )  # cleaning up all the stale steps in previous worker run
+        while time.monotonic() < deadline:
             workflows = await self.repository.get_active_workflows()
             if not workflows:
                 break
-            work_done=False
+            work_done = False
             for workflow in workflows:
                 try:
                     processed = await self.process_workflow(workflow)
                     if processed:
-                        work_done=True
-                        any_work = True 
+                        work_done = True
+                        any_work = True
                     await self.repository.maybe_complete_workflow(workflow)
                 except Exception as exc:
-                    logger.warning("Skipping workflow %s due to error: %r", workflow.id, exc)
+                    logger.warning(
+                        "Skipping workflow %s due to %s",
+                        workflow.id,
+                        type(exc).__name__,
+                    )
                     try:
                         await self.repository.session.rollback()
                     except Exception:
-                        logger.warning("Rollback failed for workflow %s, continuing" , workflow.id)
+                        logger.warning(
+                            "Rollback failed for workflow %s, continuing", workflow.id
+                        )
             if not work_done:
-                    break
-        return any_work 
-            
-                
-        
+                break
+        return any_work

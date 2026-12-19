@@ -41,6 +41,7 @@ async def build_catalog(registry:ServerRegistry , gateway:MCPGateway) ->list[dic
                     "name" : f"{server}::{tool.name}",
                     "description": tool.description,
                     "input_schema": tool.inputSchema,
+                    "output_schema": getattr(tool, "outputSchema", None),
                 }
             )
     logger.info("tool catalog builf: %d tools from %d servers", len(catalog) , len(registry.servers))
@@ -190,11 +191,21 @@ async def get_workflow_events(workflow_id : str , session : AsyncSession = Depen
     if events is None:
         raise HTTPException(status_code=404, detail="workflow not found")
 
+    # Reconstruct the original success payload from the canonical step output.
+    sources = {
+        event.step_id for event in events
+        if event.event_type == "STEP_SUCCEEDED" and event.step_id and "output" not in event.payload
+    }
+    outputs = await repository.successful_outputs(_parse_workflow_id(workflow_id), user_id, sources)
     return [
         {
             "event_type": event.event_type,
             "step_id": event.step_id,
-            "payload": event.payload,
+            "payload": (
+                {"output": outputs[event.step_id]}
+                if event.event_type == "STEP_SUCCEEDED" and event.step_id in outputs
+                else event.payload
+            ),
             "created_at": event.created_at.isoformat(),
         }
         for event in events

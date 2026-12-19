@@ -1,11 +1,41 @@
-from packages.gateway_core.planner_models import WorkflowPlan 
-import json 
+import json
+
+from packages.gateway_core.planner_models import WorkflowPlan
+from packages.gateway_core.references import OutputReference
+
 
 # return JSOn schema for workflowplan , this schema is then provided to the LLM so it produces structured output matching our planning models
 def get_workflow_plan_schema() -> dict:
-    return WorkflowPlan.model_json_schema()
+    schema = WorkflowPlan.model_json_schema()
+    # Describe recursive wire values without materializing models in stored JSON.
+    defs = schema["$defs"]
+    defs["OutputReference"] = OutputReference.model_json_schema()
+    ref = {
+        "type": "object",
+        "properties": {"$ref": {"$ref": "#/$defs/OutputReference"}},
+        "required": ["$ref"],
+        "additionalProperties": False,
+    }
+    value = {"$ref": "#/$defs/ArgumentValue"}
+    obj = {
+        "type": "object",
+        "not": {"required": ["$ref"]},
+        "additionalProperties": value,
+    }
+    defs["ArgumentValue"] = {
+        "anyOf": [
+            ref,
+            obj,
+            {"type": "array", "items": value},
+            {"type": ["string", "number", "boolean", "null"]},
+        ]
+    }
+    defs["PlanStep"]["properties"]["args"]["anyOf"] = [ref, obj]
+    return schema
 
-def tool_to_compact_repr(tool: dict) -> str: #converts tool def into a compact , human readable format for planner prompts
+
+def tool_to_compact_repr(tool: dict) -> str:
+    """Describe tool inputs and output paths for the planner."""
     tool_name = tool["name"]
     description = tool.get("description", "No description available.")
     input_schema = tool.get("input_schema", {})
@@ -18,17 +48,27 @@ def tool_to_compact_repr(tool: dict) -> str: #converts tool def into a compact ,
     lines.append(f"Description: {description}")
     lines.append("")
     lines.append("Parameters:")
-    for parameter_name , parameter_info in properties.items():
+    for parameter_name, parameter_info in properties.items():
         parameter_type = parameter_info.get("type", "unknown")
-        
+
         if parameter_name in required:
             lines.append(f"- {parameter_name} ({parameter_type}) [required]")
         else:
             lines.append(f"- {parameter_name} ({parameter_type})")
-    
-    return"\n".join(lines)
 
-def build_planner_prompt(task:str , tools : list[dict])->str:
+    if tool.get("output_schema"):
+        output = tool["output_schema"]
+        lines.append(
+            "structuredContent schema: " + json.dumps(output, ensure_ascii=False)
+        )
+        for key in output.get("properties", {}):
+            lines.append(
+                "Output path for " + key + ": " + json.dumps(["structuredContent", key])
+            )
+    return "\n".join(lines)
+
+
+def build_planner_prompt(task: str, tools: list[dict]) -> str:
     compact_tools = []
 
     for tool in tools:
@@ -36,7 +76,7 @@ def build_planner_prompt(task:str , tools : list[dict])->str:
 
     tool_section = "\n\n".join(compact_tools)
 
-    schema = json.dumps(get_workflow_plan_schema() , indent = 2)
+    schema = json.dumps(get_workflow_plan_schema(), indent=2)
 
     prompt = f"""
     You are a workflow planning engine.
@@ -53,6 +93,13 @@ def build_planner_prompt(task:str , tools : list[dict])->str:
     Rules:
     - Only use the provided tools.
     - Do not invent tool names.
+    - Use stable unique step IDs (step_1, step_2, ...). List producers first.
+    - For each runtime result used, add its producer to depends_on and place a JSON reference at the exact argument position.
+    - When the tool advertises an output path, use that exact path, including structuredContent. For a string result use {{"note":{{"$ref":{{"step_id":"step_1","path":["structuredContent","result"]}}}}}}. Never use ["result"] alone.
+    - Fallback example for text without structured output: {{"note":{{"$ref":{{"step_id":"step_1","path":["content",0,"text"]}}}}}}. This reads the first text block only when the producer returns text.
+    - Paths start at the MCP CallToolResult. The advertised output schema describes structuredContent. For example a result string field uses ["structuredContent","result"]. Use actual producer fields and types.
+    - Omit path or use [] for the whole output. Keys are strings and array indices are nonnegative integers. Preserve types. Never interpolate, evaluate, or invent an intermediate result.
+    - References may occur inside objects or lists. Never put siblings beside $ref. Do not access credentials or assume an ID exists if a tool only returns a confirmation.
     - Every dependency must reference an existing step.
     - If the task requires a capability that none of the available tools provide, return a plan with an empty "steps" list.
     - Do NOT substitute an unrelated tool to fake a capability. For example, do not use a note or file tool to pretend to send a message, make a phone call, search the web, or perform any action the listed tools cannot actually do.
@@ -64,19 +111,14 @@ def build_planner_prompt(task:str , tools : list[dict])->str:
     """
     return prompt
 
-def plan_to_dot(plan : WorkflowPlan) ->str:
-    lines = [
-        "digraph Workflow {"
-    ]
+
+def plan_to_dot(plan: WorkflowPlan) -> str:
+    lines = ["digraph Workflow {"]
     for step in plan.steps:
-        lines.append(
-            f'   "{step.id}" [label="{step.tool}"];'
-        )
+        lines.append(f'   "{step.id}" [label="{step.tool}"];')
     for step in plan.steps:
         for dependency in step.depends_on:
-            lines.append(
-                f'   "{dependency}" -> "{step.id}";'
-            )
+            lines.append(f'   "{dependency}" -> "{step.id}";')
 
     lines.append("}")
     return "\n".join(lines)
