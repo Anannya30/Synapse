@@ -1,11 +1,14 @@
 from packages.gateway_core.planner_models import WorkflowPlan
 from packages.gateway_core.dag import WorkflowDAG
 from packages.gateway_core.dag_models import ToolCallNode
+from packages.runtime.context_resolver import check_data
 from packages.runtime.models import Workflow
 from packages.runtime.repository import WorkflowRepository
 
 
 async def plan_to_workflow(plan: WorkflowPlan, repository: WorkflowRepository, user_id: str , task:str | None = None):
+    check_data(task)
+    check_data(plan.model_dump())
     dag = WorkflowDAG()
 
     for step in plan.steps:

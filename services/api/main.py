@@ -6,6 +6,10 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from google.genai import errors as genai_errors
 from services.api.auth import require_user
+from packages.gateway_core.github_tools import configured_tools
+from packages.runtime.context_resolver import check_data
+from packages.gateway_core.references import ReferenceErrorCode
+from services.api import github
 from services.api.github import ProtectCallbacks, router as github_router
 from services.api.integrations import router as integrations_router
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,7 +21,7 @@ from packages.gateway_core.validator import PlanValidator , PlanningError
 from packages.runtime.bridge import plan_to_workflow
 from packages.runtime.database import get_session
 from packages.runtime.repository import WorkflowRepository
-from services.api.worker_runner import ensure_running
+from services.api.worker_runner import ensure_running, shutdown
 from starlette.concurrency import run_in_threadpool
 from uuid import UUID
 import logging
@@ -51,7 +55,7 @@ async def build_catalog(registry:ServerRegistry , gateway:MCPGateway) ->list[dic
 async def lifespan(app: FastAPI):#code which should run once at startup and once at shutdown
     registry = ServerRegistry(os.getenv("MCP_SERVERS_PATH", "config/mcp-servers.yaml"))
     registry.load_shared()
-    gateway = MCPGateway(registry)
+    gateway = MCPGateway(registry,configured_tools(github.configured()))
 
     app.state.gateway = gateway
     try:
@@ -61,6 +65,9 @@ async def lifespan(app: FastAPI):#code which should run once at startup and once
 
         yield#everything above yeild runs at startup and after that runs at shutdown basically yield -- pause here and let server handle requests as long as it is alive
     finally:
+        await shutdown()
+        if gateway.github:
+            await gateway.github.sessions.close()
         for server_name , manager in gateway.sessions.items():
             try:
                 await manager.close()
@@ -88,7 +95,7 @@ app.add_middleware(ProtectCallbacks)
 @app.get("/health")
 async def health() -> dict:
     tool_count = len(getattr(app.state, "catalog", []))
-    if tool_count == 0:
+    if tool_count == 0 and not getattr(getattr(app.state,"gateway",None),"github",None):
         raise HTTPException(
             status_code=503,
             detail="No MCP tools available; the gateway cannot execute any workflow",
@@ -104,9 +111,24 @@ class CreateWorkflowRequest(BaseModel):
 
 @app.post("/workflows")
 async def create_workflow(body: CreateWorkflowRequest, session: AsyncSession = Depends(get_session) , user_id: str = Depends(require_user)) -> dict:
-    catalog = app.state.catalog
+    try:
+        check_data(body.task)
+    except ReferenceErrorCode:
+        raise HTTPException(422,"Remove credentials from your request.") from None
+    catalog = list(app.state.catalog)
+    gateway=getattr(app.state,"gateway",None)
+    explicit="github" in body.task.lower()
+    if getattr(gateway,"github",None) or explicit:
+        try:
+            catalog.extend(await github.discover(gateway,user_id))
+        except HTTPException:
+            if explicit or not catalog:
+                raise
     try:
         plan = await run_in_threadpool(app.state.planner.generate_valid_plan , body.task , catalog , app.state.validator)
+        check_data(plan.model_dump())
+    except ReferenceErrorCode:
+        raise HTTPException(422,"Workflow contains unsafe data.") from None
     except PlanningError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except genai_errors.ClientError as e:
@@ -120,16 +142,16 @@ async def create_workflow(body: CreateWorkflowRequest, session: AsyncSession = D
             detail="The planning service returned an error. Please try again later.",
         )
     except genai_errors.ServerError:
-        logger.exception("Gemini server error")
+        logger.warning("Gemini server error")
         raise HTTPException(
             status_code=503,
             detail="The planning model is temporarily overloaded. Please try again in a moment.",
         )
-    except ValueError as exc:
-        logger.exception("Planner produced no usable output")
+    except ValueError:
+        logger.warning("Planner produced no usable output")
         raise HTTPException(
             status_code=502,
-            detail=f"The planner returned no usable output: {exc}",
+            detail="The planner returned no usable output.",
         )
 
     repository = WorkflowRepository(session)

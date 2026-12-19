@@ -438,16 +438,17 @@
                 return (s.status || "").toUpperCase() === "RUNNING";
             });
 
+            const source = steps.some(step => (step.tool_name || "").startsWith("github::")) ? "GitHub " : "";
             const ws = (w.status || "").toUpperCase();
 
             if (ws === "COMPLETED") {
-                setStatus("COMPLETED", "done", false);
+                setStatus(source + "COMPLETED", "done", false);
                 stop();
             } else if (ws === "FAILED") {
                 setStatus("FAILED", "fail", false);
                 stop();
             } else if (running || done > 0) {
-                setStatus("EXECUTING \u00b7 " + (done + (running ? 1 : 0)) + " of " + steps.length, "", true);
+                setStatus(source + "EXECUTING \u00b7 " + (done + (running ? 1 : 0)) + " of " + steps.length, "", true);
             } else {
                 setStatus("QUEUED \u00b7 waiting for worker", "", true);
             }
@@ -527,6 +528,16 @@
                 action.disabled = !data.configured && !active;
                 options.hidden = active || !data.configured;
                 action.onclick = change;
+                if (active) {
+                    try {
+                        const tools = await api(base + "tools", { cache: "no-store" });
+                        const info = await tools.json();
+                        if (!tools.ok) error.textContent = info.detail || "GitHub tools unavailable";
+                        else if (info.length <= 1) error.textContent = "Check repository selection and GitHub App read permissions.";
+                    } catch {
+                        error.textContent = "Could not verify GitHub access. Retry later.";
+                    }
+                }
             } catch {
                 label.textContent = "Status unavailable";
                 action.disabled = false;

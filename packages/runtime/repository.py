@@ -146,7 +146,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
 
         await self.session.commit()
 
-    async def mark_step_failed(self , step: WorkflowStep , error : str , error_type: ErrorType,):
+    async def mark_step_failed(self , step: WorkflowStep , error : str , error_type: ErrorType, *, retry_after_seconds:int=0):
         step.attempt_count +=1
         step.error = error
         step.error_type = error_type.value
@@ -160,7 +160,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
             step.status = "PENDING"
             step.claimed_at = None
             step.retry_after = (
-                datetime.now(timezone.utc)+ timedelta(seconds=min(300, (2 ** step.attempt_count) * 10))
+                datetime.now(timezone.utc)+ timedelta(seconds=max(retry_after_seconds,min(300, (2 ** step.attempt_count) * 10)))
             )
         await self.session.commit()
 

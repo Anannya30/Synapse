@@ -53,7 +53,7 @@ class WorkflowWorker:
                     )  # release the read transaction before MCP I/O
                     return outputs
 
-                await self._execute_claim(repository, db_step, load)
+                await self._execute_claim(repository, db_step, load, owner)
             return
         await self._execute_claim(self.repository, step)
 
@@ -62,6 +62,7 @@ class WorkflowWorker:
         repository: WorkflowRepository,
         step: WorkflowStep,
         load: Loader | None = None,
+        owner: str | None = None,
     ) -> None:
         async def event(name: str, payload: dict) -> None:
             await repository.append_event(
@@ -72,7 +73,12 @@ class WorkflowWorker:
             )
 
         await event("STEP_STARTED", {"tool": step.tool_name})
-        result = await self.executor.execute_step(step, load=load)
+        context = (
+            {"owner": owner}
+            if owner and (step.tool_name or "").startswith("github::")
+            else {}
+        )
+        result = await self.executor.execute_step(step, load=load, **context)
         if result.success:
             await repository.mark_step_success(step, result.output)
             # Persistent repositories can rebuild the API payload from WorkflowStep.
@@ -82,7 +88,14 @@ class WorkflowWorker:
 
         category = result.error_type or ErrorType.UNKNOWN
         await repository.mark_step_failed(
-            step, result.error or "Unknown error", category
+            step,
+            result.error or "Unknown error",
+            category,
+            **(
+                {"retry_after_seconds": result.retry_after_seconds}
+                if result.retry_after_seconds
+                else {}
+            ),
         )
         await event(
             "STEP_FAILED", {"error": result.error, "error_type": category.value}

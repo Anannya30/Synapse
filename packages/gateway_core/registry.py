@@ -1,6 +1,7 @@
 #server registry centralized system for managing and instantiating MCP servers
 #loads and manages instances of MPServeronfig from a yaml file 
 #pyyaml -- loads and parses yaml files 
+import os
 import yaml
 from pathlib import Path
 from .models import MCPServerConfig
@@ -20,6 +21,9 @@ class ServerRegistry:
     def load_shared(self) -> None:
         """Never expose the development GitHub PAT to shared workflows."""
         self.load()
+        if os.getenv("RENDER") or os.getenv("ENVIRONMENT","").lower() in {"production","prod"}:
+            self.servers.clear()
+            return
         for name, server in list(self.servers.items()):
             if name.lower() == "github" or "GITHUB_PERSONAL_ACCESS_TOKEN" in (server.env or []):
                 del self.servers[name]

@@ -24,7 +24,7 @@ class MCPSessionManager:
 
     async def _run_session(
         self,
-        params: StdioServerParameters,
+        params: StdioServerParameters | None,
         ready_event: asyncio.Event,
         stop_event: asyncio.Event,
         error_holder: list[BaseException],
@@ -32,6 +32,7 @@ class MCPSessionManager:
         # Enter and exit stdio_client + ClientSession in the same dedicated task
         # so anyio TaskGroup cancel scopes never cross task boundaries or LIFO order.
         try:
+            assert params is not None
             async with stdio_client(params) as (reader, writer):
                 async with ClientSession(reader, writer) as session:
                     await session.initialize()
@@ -44,6 +45,32 @@ class MCPSessionManager:
             self.session = None
             ready_event.set()
 
+    def _parameters(self) -> StdioServerParameters | None:
+        #currently working only with one type of connection -- stdio
+        if self.config.transport != "stdio":
+            raise NotImplementedError("Step 2 supports only stdio transport")
+
+        if not self.config.command:
+            raise ValueError("Missing command for stdio MCP server")
+        # The SDK supplies its platform-safe defaults. Only forward explicit extras.
+        env = {}
+        if "FILESYSTEM_BASE_DIR" in os.environ:
+            env["FILESYSTEM_BASE_DIR"] = os.environ["FILESYSTEM_BASE_DIR"]
+        for var_name in self.config.env:
+            value = os.getenv(var_name)
+            if value is None:
+                raise ValueError(
+                    f"MCP server '{self.config.name}' needs env var '{var_name}', "
+                    "but it is not set in the environment/.env"
+                )
+            env[var_name] = value
+
+        return StdioServerParameters(
+            command=self.config.command,
+            args=self.config.args,
+            env=env,
+        )
+
     async def connect(self) -> None:
         async with self._lock:
             if (
@@ -55,31 +82,7 @@ class MCPSessionManager:
             if self._task is not None:
                 await self._close_unlocked()
 
-            #currently working only with one type of connection -- stdio
-            if self.config.transport != "stdio":
-                raise NotImplementedError("Step 2 supports only stdio transport")
-
-            if not self.config.command:
-                raise ValueError("Missing command for stdio MCP server")
-            # The SDK supplies its platform-safe defaults. Only forward explicit extras.
-            env = {}
-            if "FILESYSTEM_BASE_DIR" in os.environ:
-                env["FILESYSTEM_BASE_DIR"] = os.environ["FILESYSTEM_BASE_DIR"]
-            for var_name in self.config.env:
-                value = os.getenv(var_name)
-                if value is None:
-                    raise ValueError(
-                        f"MCP server '{self.config.name}' needs env var '{var_name}', "
-                        "but it is not set in the environment/.env"
-                    )
-                env[var_name] = value
-
-            params = StdioServerParameters(
-                command=self.config.command,
-                args=self.config.args,
-                env=env,
-            )
-
+            params = self._parameters()
             ready_event = asyncio.Event()
             stop_event = asyncio.Event()
             error_holder: list[BaseException] = []

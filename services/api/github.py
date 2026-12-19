@@ -21,6 +21,7 @@ from packages.runtime.github_authorization import (
     verifier,
 )
 from packages.runtime.github_client import PREFIX, GitHub, GitHubError
+from packages.runtime.github_errors import Unavailable, explain
 from packages.runtime.github_tokens import tokens
 from packages.runtime.integration_repository import IntegrationRepository
 from services.api.auth import require_user
@@ -118,12 +119,15 @@ async def status(owner: Owner, db: Database, response: Response) -> GitHubStatus
 
 
 @router.post("/disconnect", status_code=204)
-async def remove(owner: Owner, db: Database) -> Response:
+async def remove(owner: Owner, db: Database, request: Request) -> Response:
     try:
         await disconnect(db, owner)
     except DB_ERRORS:
         raise HTTPException(503, "Integration storage unavailable") from None
     tokens.invalidate(owner)
+    tools = getattr(getattr(request.app.state, "gateway", None), "github", None)
+    if tools:
+        await tools.sessions.invalidate(owner)
     return Response(status_code=204, headers=SAFE)
 
 
@@ -186,3 +190,30 @@ async def callback(request: Request, db: Database) -> RedirectResponse:
 @router.get("/setup", response_class=RedirectResponse)
 async def setup(request: Request, db: Database) -> RedirectResponse:
     return await complete(request, db, "install")
+
+
+async def discover(gateway, owner: str) -> list[dict]:
+    tools = getattr(gateway, "github", None)
+    if not tools:
+        raise HTTPException(
+            503, "GitHub execution is not configured. Check the backend encryption key."
+        )
+    try:
+        return await tools.catalog(owner)
+    except GitHubError as exc:
+        status = (
+            429
+            if isinstance(exc, Unavailable) and exc.delay
+            else 503
+            if isinstance(exc, Unavailable)
+            else 403
+        )
+        raise HTTPException(status, explain(exc)) from None
+
+
+@router.get("/tools")
+async def list_github_tools(
+    owner: Owner, request: Request, response: Response
+) -> list[dict]:
+    response.headers.update(SAFE)
+    return await discover(request.app.state.gateway, owner)

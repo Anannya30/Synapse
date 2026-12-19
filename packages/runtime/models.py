@@ -295,3 +295,17 @@ class GitHubAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class GitHubGrant(Base):
+    __tablename__ = "github_user_grants"
+
+    integration_id: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid(),
+        ForeignKey("user_integrations.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    generation: Mapped[uuid.UUID] = mapped_column(sa.Uuid())
+    sealed: Mapped[bytes] = mapped_column(sa.LargeBinary())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    refresh_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))

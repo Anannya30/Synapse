@@ -23,21 +23,22 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from packages.runtime.github_errors import GitHubError as GitHubError
+from packages.runtime.github_errors import (
+    InstallationUnavailable as InstallationUnavailable,
+)
+from packages.runtime.github_errors import Reauthorize, Unavailable, response_error
+
 T = TypeVar("T", bound=BaseModel)
 PREFIX = "/integrations/github"
-
-
-class GitHubError(Exception):
-    """Safe failure without response bodies, URLs or secrets."""
-
-
-class InstallationUnavailable(GitHubError):
-    pass
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="GITHUB_", env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
+    token_key: SecretStr | None = Field(
+        default=None, validation_alias="SYNAPSE_GITHUB_TOKEN_KEY"
     )
     app_id: PositiveInt
     app_slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,99}$")
@@ -78,6 +79,7 @@ class Installation(BaseModel):
     id: PositiveInt
     app_id: PositiveInt
     suspended_at: str | None
+    permissions: dict[str, str] = Field(default_factory=dict)
 
 
 class Page(BaseModel):
@@ -88,6 +90,9 @@ class Page(BaseModel):
 
 class UserToken(BaseModel):
     access_token: SecretStr
+    expires_in: int | None = Field(None, gt=0, le=86400)
+    refresh_token: SecretStr | None = None
+    refresh_token_expires_in: int | None = Field(None, gt=0, le=366 * 86400)
 
 
 class InstallationToken(BaseModel):
@@ -99,6 +104,7 @@ class InstallationToken(BaseModel):
 class Connection:
     user: Identity
     installation: int
+    grant: UserToken = field(repr=False)
 
 
 @dataclass
@@ -162,13 +168,18 @@ class GitHub:
                 "/app/installations/"
             ):
                 raise InstallationUnavailable()
-            if not response.is_success:
-                raise GitHubError()
+            error = response_error(response)
+            if error:
+                raise error
+            if form and "refresh_token" in form and b'"error"' in response.content:
+                raise Reauthorize()
             return model.model_validate_json(response.content)
-        except (httpx.HTTPError, ValidationError, UnicodeError):
+        except httpx.HTTPError:
+            raise Unavailable() from None
+        except (ValidationError, UnicodeError):
             raise GitHubError() from None
 
-    async def verify(self, installation: int) -> None:
+    async def verify(self, installation: int) -> Installation:
         row: Installation = await self.request(
             Installation, f"/app/installations/{installation}", token=self.app_jwt()
         )
@@ -178,6 +189,7 @@ class GitHub:
             or row.suspended_at is not None
         ):
             raise InstallationUnavailable()
+        return row
 
     async def authorize(
         self, code: str, verifier: str, target: int | None
@@ -216,7 +228,7 @@ class GitHub:
                     if item.app_id != cfg.app_id or item.suspended_at is not None:
                         raise InstallationUnavailable()
                     await self.verify(item.id)
-                    return Connection(user, item.id)
+                    return Connection(user, item.id, result)
             if page * 100 >= data.total_count or not data.installations:
                 break
         raise GitHubError()

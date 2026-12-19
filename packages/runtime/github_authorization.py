@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.runtime.github_client import Connection, GitHub, GitHubError
+from packages.runtime.github_grants import save_connection
 from packages.runtime.integration_repository import IntegrationRepository, owned
 from packages.runtime.integration_service import (
     DuplicateIntegrationError,
@@ -19,7 +20,7 @@ from packages.runtime.integration_service import (
     metadata_for_storage,
 )
 from packages.runtime.models import GitHubAttempt as Attempt
-from packages.runtime.models import UserIntegration
+from packages.runtime.models import GitHubGrant, UserIntegration
 
 
 def digest(value: str) -> str:
@@ -160,6 +161,7 @@ class Authorization:
                 row.provider_account_id = str(connection.user.id)
                 row.provider_username = connection.user.login
                 row.installation_id = str(connection.installation)
+                await save_connection(self.db, self.github, row, connection.grant)
                 row.provider_metadata = metadata_for_storage(
                     {"account_type": connection.user.type}
                 )
@@ -176,4 +178,7 @@ async def disconnect(db: AsyncSession, owner: str) -> None:
             row = await repo.disconnect_integration(owner, row.id)
             row.provider_username = row.provider_account_id = row.installation_id = None
             row.provider_metadata = {}
+            await db.execute(
+                delete(GitHubGrant).where(GitHubGrant.integration_id == row.id)
+            )
             await db.execute(delete(Attempt).where(Attempt.user_id == owner))
