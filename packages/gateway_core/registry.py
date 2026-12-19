@@ -17,6 +17,13 @@ class ServerRegistry:
             cfg["name"] = name
             self.servers[name] = MCPServerConfig(**cfg)
 
+    def load_shared(self) -> None:
+        """Never expose the development GitHub PAT to shared workflows."""
+        self.load()
+        for name, server in list(self.servers.items()):
+            if name.lower() == "github" or "GITHUB_PERSONAL_ACCESS_TOKEN" in (server.env or []):
+                del self.servers[name]
+
     def get(self, name: str) -> MCPServerConfig: #retrives a registred server by name
         if name not in self.servers:
             raise KeyError(f"MCP server '{name}' not found in registry")

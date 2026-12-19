@@ -1520,3 +1520,28 @@ body.modal-open {
     transition: none;
   }
 }
+.github-panel {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 10px 14px;
+    margin-bottom: 26px;
+    border: 1px solid var(--hairline-hi);
+    border-radius: 12px;
+    font: 13px/1.5 var(--mono);
+}
+#github-status { color: #aaa; overflow-wrap: anywhere; }
+#github-action { margin-left: auto; color: var(--accent); }
+#github-action:disabled { opacity: .55; cursor: default; }
+#github-options { width: 100%; color: #aaa; font-size: 12px; }
+#github-options summary { cursor: pointer; }
+#github-installation {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--hairline-hi);
+    padding: 6px;
+    margin-top: 6px;
+    max-width: 100%;
+}
+#github-error:not(:empty) { width: 100%; color: #ffa58d; }

@@ -493,9 +493,86 @@
         if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); submit(); }
     });
 
+    // Only the authenticated status endpoint can confirm a connection.
+    async function initGitHub() {
+        const label = document.getElementById("github-status");
+        const action = document.getElementById("github-action");
+        const error = document.getElementById("github-error");
+        const options = document.getElementById("github-options");
+        const selection = document.getElementById("github-installation");
+        const base = "/integrations/github/";
+        let active = false;
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("github")) {
+            if (url.searchParams.get("github") === "failed") {
+                error.textContent = "Connection failed. Retry, or enter an installation ID if you have several.";
+            }
+            url.searchParams.delete("github");
+            history.replaceState(null, "", url);
+        }
+
+        async function refresh() {
+            action.disabled = true;
+            try {
+                const response = await api(base + "status", { cache: "no-store" });
+                if (!response.ok) throw new Error();
+                const data = await response.json();
+                active = data.status === "active";
+                label.textContent = active ? "Connected as @" + data.username :
+                    !data.configured ? "App not configured" :
+                    data.status === "pending" ? "Connection pending" :
+                    data.status === "error" ? "Needs reconnection" : "Disconnected";
+                action.textContent = active ? "Disconnect" :
+                    data.status === "disconnected" ? "Connect GitHub" : "Reconnect";
+                action.disabled = !data.configured && !active;
+                options.hidden = active || !data.configured;
+                action.onclick = change;
+            } catch {
+                label.textContent = "Status unavailable";
+                action.disabled = false;
+                action.textContent = "Retry";
+                action.onclick = refresh;
+            }
+        }
+
+        async function change() {
+            if (!active && !selection.checkValidity()) {
+                options.open = true;
+                selection.reportValidity();
+                return;
+            }
+            action.disabled = true;
+            error.textContent = "";
+            label.textContent = active ? "Disconnecting…" : "Opening GitHub…";
+            try {
+                const request = { method: "POST", credentials: "include" };
+                if (!active && selection.value) {
+                    request.body = JSON.stringify({ installation_id: selection.value });
+                }
+                const response = await api(base + (active ? "disconnect" : "connect"), request);
+                if (!response.ok) throw new Error();
+                if (!active) {
+                    const target = new URL((await response.json()).authorization_url);
+                    if (target.origin !== "https://github.com" || target.pathname !== "/login/oauth/authorize") {
+                        throw new Error();
+                    }
+                    window.location.assign(target.href);
+                    return;
+                }
+                selection.value = "";
+            } catch {
+                error.textContent = "Could not update GitHub. Check your connection and retry.";
+            }
+            await refresh();
+        }
+        window.addEventListener("pageshow", event => { if (event.persisted) refresh(); });
+        await refresh();
+    }
+
     // init
     if (requireAuth()) {
         showEmail();
+        initGitHub();
         renderHistory();
         grow();
         input.focus();

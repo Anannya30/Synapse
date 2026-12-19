@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from google.genai import errors as genai_errors
 from services.api.auth import require_user
+from services.api.github import ProtectCallbacks, router as github_router
 from services.api.integrations import router as integrations_router
 from fastapi.middleware.cors import CORSMiddleware
 import os
@@ -48,7 +49,7 @@ async def build_catalog(registry:ServerRegistry , gateway:MCPGateway) ->list[dic
 @asynccontextmanager
 async def lifespan(app: FastAPI):#code which should run once at startup and once at shutdown
     registry = ServerRegistry(os.getenv("MCP_SERVERS_PATH", "config/mcp-servers.yaml"))
-    registry.load()
+    registry.load_shared()
     gateway = MCPGateway(registry)
 
     app.state.gateway = gateway
@@ -66,6 +67,7 @@ async def lifespan(app: FastAPI):#code which should run once at startup and once
                 logger.warning("MCP server '%s' did not shut down cleanly" , server_name)
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(github_router)
 app.include_router(integrations_router)
 ALLOWED_ORIGINS= [
     origin.strip()
@@ -75,9 +77,12 @@ ALLOWED_ORIGINS= [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=True,
     allow_methods=["GET", "POST" , "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+app.add_middleware(ProtectCallbacks)
 
 @app.get("/health")
 async def health() -> dict:

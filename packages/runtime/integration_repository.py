@@ -100,7 +100,7 @@ class IntegrationRepository:
     async def record_verified_connection(
         self, user_id: str, integration_id: UUID
     ) -> UserIntegration:
-        """Reserved for trusted verification code. No Phase 1 HTTP caller."""
+        """Reserved for trusted verification code. Called after provider access checks."""
         return await self._change(
             user_id, integration_id, Status.ACTIVE, None, verified=True
         )

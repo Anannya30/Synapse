@@ -12,7 +12,7 @@ async def run_burst(timeout_seconds:int):
     registry = ServerRegistry(
         os.getenv("MCP_SERVERS_PATH", "config/mcp-servers.yaml")
     )
-    registry.load()#loads server
+    registry.load_shared()#loads server
     gateway = MCPGateway(registry)#builds gateway
 
     async with SessionLocal() as session:#opening a db session

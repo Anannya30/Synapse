@@ -271,3 +271,26 @@ class UserIntegration(Base):
     )
     connected_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     disconnected_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+
+
+class GitHubAttempt(Base):
+    """One current attempt per owner. Rotating the digest supersedes old links."""
+
+    __tablename__ = "github_authorization_attempts"
+    __table_args__ = (
+        sa.CheckConstraint("provider = 'github'", name="ck_github_attempt_provider"),
+        sa.ForeignKeyConstraint(
+            ["user_id", "provider"],
+            ["user_integrations.user_id", "user_integrations.provider"],
+            ondelete="CASCADE",
+        ),
+    )
+    user_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(40))
+    state_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    browser_hash: Mapped[str] = mapped_column(String(64))
+    stage: Mapped[str] = mapped_column(String(12))
+    installation_id: Mapped[str | None] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
