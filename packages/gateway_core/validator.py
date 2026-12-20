@@ -1,4 +1,5 @@
 from jsonschema import validate
+from .file_output import FILE_TOOL, FILE_PATH
 
 from packages.gateway_core.planner_models import WorkflowPlan
 from packages.gateway_core.references import ReferenceErrorCode, output_references
@@ -24,6 +25,7 @@ class PlanValidator:
         self, plan: WorkflowPlan, tools: list[dict] | None = None
     ) -> None:
         schemas = {t["name"]: t.get("output_schema") for t in tools or []}
+        described = {t["name"] for t in tools or [] if "output_schema" in t}
         producers = {s.id: s.tool for s in plan.steps}
         step_ids = {step.id for step in plan.steps}
         if len(step_ids) != len(plan.steps):
@@ -51,16 +53,30 @@ class PlanValidator:
                     raise PlanningError(
                         "Referenced producers must appear before consumers"
                     )
-                schema = schemas.get(producers[source])
+                producer = producers[source]
+                schema = schemas.get(producer)
+                if producer == FILE_TOOL and ref.path and ref.path != FILE_PATH:
+                    raise PlanningError(
+                        'Use ["structuredContent","fileText"] for GitHub file text.'
+                    )
+                if (
+                    producer != FILE_TOOL
+                    and producer in described
+                    and len(ref.path) > 1
+                    and ref.path[0] == "structuredContent"
+                ):
+                    fields = (schema or {}).get("properties", {})
+                    if not schema or (fields and ref.path[1] not in fields):
+                        raise PlanningError(
+                            "Use a declared output field of the referenced producer."
+                        )
                 if (
                     schema
                     and ref.path
                     and ref.path[0]
                     not in {"structuredContent", "content", "isError", "_meta"}
                 ):
-                    raise PlanningError(
-                        'Start an MCP output field path with "structuredContent", e.g. ["structuredContent","result"].'
-                    )
+                    raise PlanningError("Use a declared MCP output path.")
             seen.add(step.id)
 
     def validate_no_cycles(
@@ -86,9 +102,7 @@ class PlanValidator:
         for node in graph:
             dfs(node)
 
-    def validate(
-        self, plan: WorkflowPlan, available_tools: list[dict]
-    ) -> None:
+    def validate(self, plan: WorkflowPlan, available_tools: list[dict]) -> None:
         self.validate_tools(plan, available_tools)
         self.validate_dependencies(plan, available_tools)
         self.validate_no_cycles(plan)

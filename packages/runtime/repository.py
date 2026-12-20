@@ -102,7 +102,7 @@ class WorkflowRepository: #handles all database operations for workflow executio
             )
         )
         for step_id, status in result:
-            dag.get_node(step_id).status = NodeStatus(status.lower())
+            dag.get_node(step_id).status = NodeStatus("running" if status in ("AWAITING_APPROVAL","UNCERTAIN") else status.lower())
 
     async def claim_ready_steps(self , workflow : Workflow) -> list[WorkflowStep]:
         dag = await self.load_workflow_dag(workflow) #converting the workflow into dag
@@ -209,6 +209,11 @@ class WorkflowRepository: #handles all database operations for workflow executio
                 "COMPLETED",
             )
             return True
+        if "UNCERTAIN" in statuses:
+            await self.update_workflow_status(workflow,"UNCERTAIN")
+            return True
+        if "AWAITING_APPROVAL" in statuses:
+            return False
         if any(status == "FAILED" for status in statuses):#if any one is failed return true(workflow ended) false workflow->failed
             await self.update_workflow_status(
                 workflow,
@@ -218,6 +223,8 @@ class WorkflowRepository: #handles all database operations for workflow executio
         return False #none of the conditions match meaning workflow is still going not complete return false 
     
     async def reset_stale_claims(self , timeout_minutes :int = 10):
+        from packages.runtime.approvals import sweep
+        await sweep(self.session)
         cutoff = datetime.now(timezone.utc) - timedelta(minutes = timeout_minutes) #any step started before 10 minutes
         result = await self.session.execute(#any step which is stuck at running for more than 10 minutes is a stale step
             select(WorkflowStep).where(

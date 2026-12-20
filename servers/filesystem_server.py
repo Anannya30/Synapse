@@ -26,7 +26,7 @@ async def read_file(path: str) -> str:
 async def write_file(path: str, content: str) -> str:
     target = _safe_path(path)
     await anyio.Path(target.parent).mkdir(parents=True, exist_ok=True)
-    await anyio.Path(target).write_text(content)
+    await anyio.Path(target).write_bytes(content.encode("utf-8"))
     return f"Wrote {path}"
 
 

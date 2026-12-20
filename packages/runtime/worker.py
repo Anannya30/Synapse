@@ -6,6 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from packages.runtime.context_resolver import Loader
+from packages.runtime import approvals
+from packages.gateway_core.issue_policy import TOOL
 from packages.runtime.database import SessionLocal
 from packages.runtime.errors import ErrorType
 from packages.runtime.executor import StepExecutor
@@ -53,6 +55,9 @@ class WorkflowWorker:
                     )  # release the read transaction before MCP I/O
                     return outputs
 
+                if db_step.tool_name==TOOL:
+                    await approvals.execute(repository,db_step,owner,load,self.executor.gateway.github)
+                    return
                 await self._execute_claim(repository, db_step, load, owner)
             return
         await self._execute_claim(self.repository, step)

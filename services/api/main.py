@@ -21,7 +21,9 @@ from packages.gateway_core.validator import PlanValidator , PlanningError
 from packages.runtime.bridge import plan_to_workflow
 from packages.runtime.database import get_session
 from packages.runtime.repository import WorkflowRepository
-from services.api.worker_runner import ensure_running, shutdown
+from services.api.approvals import router as approvals_router
+from services.api.worker_runner import ensure_running, shutdown,recover_approvals
+import asyncio
 from starlette.concurrency import run_in_threadpool
 from uuid import UUID
 import logging
@@ -58,6 +60,7 @@ async def lifespan(app: FastAPI):#code which should run once at startup and once
     gateway = MCPGateway(registry,configured_tools(github.configured()))
 
     app.state.gateway = gateway
+    recovery=asyncio.create_task(recover_approvals(gateway)) if gateway.github else None
     try:
         app.state.catalog = await build_catalog(registry , gateway)
         app.state.planner = Planner()
@@ -65,6 +68,9 @@ async def lifespan(app: FastAPI):#code which should run once at startup and once
 
         yield#everything above yeild runs at startup and after that runs at shutdown basically yield -- pause here and let server handle requests as long as it is alive
     finally:
+        if recovery:
+            recovery.cancel()
+            await asyncio.gather(recovery,return_exceptions=True)
         await shutdown()
         if gateway.github:
             await gateway.github.sessions.close()
@@ -76,6 +82,7 @@ async def lifespan(app: FastAPI):#code which should run once at startup and once
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(github_router)
+app.include_router(approvals_router)
 app.include_router(integrations_router)
 ALLOWED_ORIGINS= [
     origin.strip()

@@ -43,6 +43,7 @@ class Access:
     expires: datetime
     permissions: frozenset[str]
     repositories: tuple[str, ...]
+    issue_write: bool = False
 
 
 def cipher(gh: GitHub) -> AESGCM:
@@ -232,4 +233,5 @@ class Grants:
             auth.expires,
             permissions,
             tuple(sorted(set(names))),
+            app.permissions.get("issues") == "write",
         )

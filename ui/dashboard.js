@@ -48,7 +48,12 @@
     function outputText(out) {
         if (!out) return "";
         if (typeof out === "string") return out;
+        if (typeof out.structuredContent?.fileText === "string") {
+            return out.structuredContent.fileText || "(empty file)";
+        }
         if (Array.isArray(out.content)) {
+            const embedded = out.content.filter(block => typeof block?.resource?.text === "string");
+            if (embedded.length) return embedded.map(block => block.resource.text || "(empty file)").join("\n");
             const parts = out.content
                 .map(function (block) { return block && block.text; })
                 .filter(function (text) { return typeof text === "string"; });
@@ -156,7 +161,8 @@
                 status === "succeeded" ? "\u2713 succeeded"
                     : status === "running" ? "running"
                         : status === "failed" ? "\u2715 failed"
-                            : "queued";
+                            : status === "awaiting_approval" ? "awaiting approval"
+                            : status === "uncertain" ? "outcome unknown" : "queued";
 
             row.appendChild(dot); row.appendChild(tool); row.appendChild(lab);
             card.appendChild(row);
@@ -447,6 +453,11 @@
             } else if (ws === "FAILED") {
                 setStatus("FAILED", "fail", false);
                 stop();
+            } else if (ws === "UNCERTAIN" || steps.some(step => step.status === "UNCERTAIN")) {
+                setStatus("GitHub outcome unknown. Inspect GitHub before taking action.", "fail", false);
+                stop();
+            } else if (steps.some(step => step.status === "AWAITING_APPROVAL")) {
+                setStatus("GitHub approval required", "", false);
             } else if (running || done > 0) {
                 setStatus(source + "EXECUTING \u00b7 " + (done + (running ? 1 : 0)) + " of " + steps.length, "", true);
             } else {
@@ -580,10 +591,77 @@
         await refresh();
     }
 
+    function initApprovals() {
+        const panel = document.getElementById("approvals");
+        const message = document.getElementById("approval-message");
+        let busy = false;
+        let previous = "";
+        function add(parent, tag, value) {
+            const el = document.createElement(tag);
+            el.textContent = value;
+            parent.appendChild(el);
+            return el;
+        }
+        async function decide(item, action, card) {
+            if (busy) return;
+            busy = true;
+            card.querySelectorAll("button").forEach(b => { b.disabled = true; });
+            try {
+                const r = await api("/approvals/" + item.id + "/" + action, {method:"POST"});
+                message.textContent = r.ok ? "Decision recorded." : "Decision unavailable. Check the current status.";
+                renderHistory();
+            } catch {
+                message.textContent = "Decision unconfirmed. Check the current status before trying again.";
+            } finally {
+                previous = "";
+                busy = false;
+                refresh();
+            }
+        }
+        async function refresh() {
+            if (busy || document.hidden) return;
+            busy = true;
+            try {
+                const r = await api("/approvals", {cache:"no-store"});
+                if (!r.ok) throw new Error();
+                const items = await r.json();
+                const snapshot = JSON.stringify(items);
+                if (previous === snapshot) return;
+                panel.replaceChildren();
+                if (items.length) add(panel, "h3", "GitHub approvals");
+                for (const item of items) {
+                    const args = item.arguments || {};
+                    const active = item.status === "PENDING";
+                    const card = add(panel, "details", "");
+                    card.open = active || item.execution === "UNCERTAIN";
+                    const state = item.execution === "READY" ? item.status : item.status + " / " + item.execution;
+                    add(card, "summary", state + " ? " + item.repository + " ? " + (args.method || "issue") + (args.issue_number ? " #" + args.issue_number : ""));
+                    add(card, "p", "Workflow " + item.workflow_id + " ? Step " + item.step_id);
+                    add(card, "p", "Operation " + item.id + " ? Expires " + new Date(item.expires_at).toLocaleString());
+                    add(card, "pre", JSON.stringify(args, null, 2));
+                    if (item.execution === "UNCERTAIN") add(card, "strong", "Outcome unknown. Inspect GitHub manually. Do not retry.");
+                    if (active && item.arguments) {
+                        for (const action of ["approve","reject"]) {
+                            const b = add(card, "button", action === "approve" ? "Approve" : "Reject");
+                            b.type = "button";
+                            b.onclick = () => decide(item, action, card);
+                        }
+                    }
+                }
+                previous = snapshot;
+            } catch {
+                message.textContent = "Could not refresh GitHub approvals.";
+            } finally { busy = false; }
+        }
+        refresh();
+        setInterval(refresh, 5000);
+    }
+
     // init
     if (requireAuth()) {
         showEmail();
         initGitHub();
+        initApprovals();
         renderHistory();
         grow();
         input.focus();

@@ -1,8 +1,8 @@
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from sqlalchemy import select, func
-from packages.runtime.models import WorkflowStep, Workflow
+from packages.runtime.models import WorkflowStep, Workflow, Approval
 
 from packages.gateway_core.gateway import MCPGateway
 from packages.runtime.database import SessionLocal
@@ -104,3 +104,43 @@ async def shutdown() -> None:
     if _task and not _task.done():
         _task.cancel()
         await asyncio.gather(_task, return_exceptions=True)
+
+
+async def recover_approvals(gateway):
+    """Restart the existing burst worker only when approval work needs attention."""
+    while True:
+        try:
+            async with SessionLocal() as db:
+                now = datetime.now(UTC)
+                due = await db.scalar(
+                    select(Approval.id)
+                    .join(Workflow, Workflow.id == Approval.workflow_id)
+                    .join(WorkflowStep, WorkflowStep.id == Approval.step_pk)
+                    .where(
+                        Workflow.status.in_(["PENDING", "RUNNING"]),
+                        (
+                            (Approval.execution == "READY")
+                            & (Approval.status.in_(["PENDING", "APPROVED"]))
+                            & (Approval.expires_at <= now)
+                        )
+                        | (
+                            (Approval.execution == "STARTED")
+                            & (Approval.started_at < now - timedelta(minutes=3))
+                        )
+                        | (
+                            WorkflowStep.status.in_(
+                                ["FAILED", "UNCERTAIN", "SUCCEEDED", "PENDING"]
+                            )
+                        )
+                        | (
+                            (WorkflowStep.status == "RUNNING")
+                            & (WorkflowStep.claimed_at < now - timedelta(minutes=10))
+                        ),
+                    )
+                    .limit(1)
+                )
+                if due:
+                    ensure_running(gateway)
+        except Exception as exc:
+            logger.warning("Approval recovery unavailable (%s)", type(exc).__name__)
+        await asyncio.sleep(30)

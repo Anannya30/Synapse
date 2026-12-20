@@ -1545,3 +1545,9 @@ body.modal-open {
     max-width: 100%;
 }
 #github-error:not(:empty) { width: 100%; color: #ffa58d; }
+
+#approvals details { border: 1px solid currentColor; border-radius: 10px; margin: .8rem 0; padding: 1rem; overflow-wrap: anywhere; }
+#approvals summary { cursor: pointer; font-weight: 600; }
+#approvals pre { white-space: pre-wrap; max-height: 22rem; overflow: auto; unicode-bidi: plaintext; padding: .75rem; }
+#approvals button { padding: .55rem 1rem; border-radius: .5rem; margin-right: .75rem; cursor: pointer; }
+#approvals button:disabled { opacity: .5; }

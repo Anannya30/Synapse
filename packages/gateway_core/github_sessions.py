@@ -23,8 +23,13 @@ ENDPOINT = "https://api.githubcopilot.com/mcp/readonly"
 
 
 class RemoteSession(MCPSessionManager):
+    endpoint = ENDPOINT
+    readonly = True
+
     def __init__(self, access: Access, names: tuple[str, ...]):
-        super().__init__(MCPServerConfig(name="github", transport="http", url=ENDPOINT))
+        super().__init__(
+            MCPServerConfig(name="github", transport="http", url=self.endpoint)
+        )
         self.access = access
         self.names = names
         self.failure: GitHubError | None = None
@@ -43,7 +48,7 @@ class RemoteSession(MCPSessionManager):
         try:
             headers = {
                 "Authorization": "Bearer " + self.access.token.get_secret_value(),
-                "X-MCP-Readonly": "true",
+                **({"X-MCP-Readonly": "true"} if self.readonly else {}),
                 "X-MCP-Tools": ",".join(self.names),
             }
             async with httpx.AsyncClient(
@@ -53,7 +58,9 @@ class RemoteSession(MCPSessionManager):
                 follow_redirects=False,
                 event_hooks={"response": [self.on_response]},
             ) as client:
-                async with streamable_http_client(ENDPOINT, http_client=client) as (
+                async with streamable_http_client(
+                    self.endpoint, http_client=client
+                ) as (
                     read,
                     write,
                     _,

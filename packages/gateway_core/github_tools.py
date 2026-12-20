@@ -1,6 +1,8 @@
 """Read-only GitHub policy at the authenticated gateway boundary."""
 
 import asyncio
+from .file_output import FILE_SCHEMA, normalize_file
+from . import issue_policy as policy
 import json
 import re
 from typing import Any
@@ -85,7 +87,9 @@ def describe(entry: Entry) -> dict[str, dict]:
             "name": "github::" + name,
             "description": tool.description or name,
             "input_schema": schema,
-            "output_schema": getattr(tool, "outputSchema", None),
+            "output_schema": FILE_SCHEMA
+            if name == "get_file_contents"
+            else getattr(tool, "outputSchema", None),
         }
     return catalog
 
@@ -128,7 +132,7 @@ def enforce(auth: Access, name: str, args: dict, schema: dict) -> None:
             raise Forbidden()
 
 
-def output(result: Any, auth: Access) -> dict:
+def output(result: Any, auth: Access, name: str = "") -> dict:
     if getattr(result, "isError", False):
         message = " ".join(getattr(b, "text", "") or "" for b in result.content).lower()
         if "rate limit" in message:
@@ -159,6 +163,8 @@ def output(result: Any, auth: Access) -> dict:
                 )
             except ValueError:
                 pass
+    if name == "get_file_contents":
+        normalize_file(data)
     if auth.token.get_secret_value() in json.dumps(data):
         raise Forbidden()
     check_data(data)
@@ -206,7 +212,12 @@ class GitHubTools:
                 await self.grants.current(auth)
                 return [listing(), *describe(item).values()]
 
-            return await self.sessions.use(auth, names, read)
+            reads = await self.sessions.use(auth, names, read)
+            try:
+                async with asyncio.timeout(15):
+                    return reads + await policy.metadata(auth)
+            except Exception:
+                return reads
 
         return await self.run(owner, discover)
 
@@ -221,7 +232,7 @@ class GitHubTools:
         raise Forbidden()
 
     async def call(self, owner: str, name: str, args: dict) -> dict:
-        if name != LIST and name not in READS:
+        if policy.classify(name, args.get("method")) != policy.Risk.READ:
             raise Forbidden()
 
         async def execute(auth: Access) -> dict:
@@ -248,7 +259,7 @@ class GitHubTools:
                 await self.grants.current(auth)
                 result = await item.session.call_tool(name, args)
                 await self.grants.current(auth)
-                return output(result, auth)
+                return output(result, auth, name)
 
             return await self.sessions.use(auth, allowed(auth), invoke)
 
